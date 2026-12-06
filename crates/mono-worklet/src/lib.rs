@@ -73,13 +73,13 @@ pub extern "C" fn mono_set_mode(mode: u32) {
 
 #[no_mangle]
 pub extern "C" fn mono_set_balance(balance: f32) {
-    let clamped = if balance.is_nan() { 0.5 } else { balance.clamp(0.0, 1.0) };
+    let clamped = if balance.is_finite() { balance.clamp(0.0, 1.0) } else { 0.5 };
     unsafe { STATE.get_mut().params.balance = clamped };
 }
 
 #[no_mangle]
 pub extern "C" fn mono_set_gain(gain: f32) {
-    let sanitized = if gain.is_nan() { 1.0 } else { gain.max(0.0) };
+    let sanitized = if gain.is_finite() { gain.clamp(0.0, 2.0) } else { 1.0 };
     unsafe { STATE.get_mut().params.gain = sanitized };
 }
 
@@ -198,6 +198,44 @@ mod tests {
                 let v = *mono_channel_ptr(c);
                 assert!((v - 0.5).abs() < 1e-6, "channel {c} got {v}");
             }
+        }
+    }
+
+    #[test]
+    fn non_finite_and_out_of_range_params_are_sanitized() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        reset_defaults();
+
+        mono_set_balance(f32::NAN);
+        mono_set_gain(f32::INFINITY);
+        unsafe {
+            let params = STATE.get_mut().params;
+            assert_eq!(params.balance, 0.5);
+            assert_eq!(params.gain, 1.0);
+        }
+
+        mono_set_balance(f32::NEG_INFINITY);
+        mono_set_gain(f32::NAN);
+        unsafe {
+            let params = STATE.get_mut().params;
+            assert_eq!(params.balance, 0.5);
+            assert_eq!(params.gain, 1.0);
+        }
+
+        mono_set_balance(5.0);
+        mono_set_gain(10.0);
+        unsafe {
+            let params = STATE.get_mut().params;
+            assert_eq!(params.balance, 1.0);
+            assert_eq!(params.gain, 2.0);
+        }
+
+        mono_set_balance(-2.0);
+        mono_set_gain(-3.0);
+        unsafe {
+            let params = STATE.get_mut().params;
+            assert_eq!(params.balance, 0.0);
+            assert_eq!(params.gain, 0.0);
         }
     }
 }

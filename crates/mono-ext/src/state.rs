@@ -51,7 +51,7 @@ pub async fn load_settings() -> Settings {
     if val.is_undefined() || val.is_null() {
         return Settings::default();
     }
-    from_js::<Settings>(val).unwrap_or_default()
+    from_js::<Settings>(val).map(Settings::sanitized).unwrap_or_default()
 }
 
 pub async fn save_settings(settings: &Settings) {

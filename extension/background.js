@@ -15,6 +15,7 @@ import init, {
 const ready = init().then(() => background_start());
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender?.id !== chrome.runtime.id) return false;
   if (message?.target !== "background") return false;
   ready
     .then(() => background_on_message(message, sender))

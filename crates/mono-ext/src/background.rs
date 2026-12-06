@@ -64,6 +64,7 @@ async fn handle_popup_request(req: PopupRequest) -> Result<JsValue, JsValue> {
             Err(err) => to_js(&PopupResponse::Error { message: js_err_to_string(err) }),
         },
         PopupRequest::UpdateSettings { settings } => {
+            let settings = settings.sanitized();
             state::save_settings(&settings).await;
             if has_offscreen_document().await.unwrap_or(false) {
                 let _ = send_to_offscreen(OffscreenCommand::UpdateSettings { settings }).await;

@@ -96,6 +96,16 @@ fn build() -> Result {
     Ok(())
 }
 
+fn validate_version(ver: &str) -> Result<String> {
+    let parts: Vec<&str> = ver.split('.').collect();
+    if !(1..=4).contains(&parts.len())
+        || parts.iter().any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(format!("invalid manifest version: {ver:?}"));
+    }
+    Ok(ver.to_string())
+}
+
 fn manifest_version(manifest_path: &Path) -> Result<String> {
     let text = fs::read_to_string(manifest_path)
         .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
@@ -105,7 +115,7 @@ fn manifest_version(manifest_path: &Path) -> Result<String> {
             if let Some((_, val)) = rest.split_once(':') {
                 let ver = val.trim().trim_end_matches(',').trim().trim_matches('"');
                 if !ver.is_empty() {
-                    return Ok(ver.to_string());
+                    return validate_version(ver);
                 }
             }
         }
@@ -120,15 +130,14 @@ fn dist() -> Result {
     let dist = dist_dir();
 
     if cfg!(windows) {
-        run(Command::new("powershell").args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "Compress-Archive -Path '{}\\*' -DestinationPath '{}'",
-                dist.display(),
-                zip.display()
-            ),
-        ]))?;
+        run(Command::new("powershell")
+            .env("XTASK_DIST", &dist)
+            .env("XTASK_ZIP", &zip)
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Get-ChildItem -LiteralPath $env:XTASK_DIST | Compress-Archive -DestinationPath $env:XTASK_ZIP",
+            ]))?;
     } else {
         run(Command::new("zip").current_dir(&dist).args(["-r", "-q"]).arg(&zip).arg("."))?;
     }
@@ -153,4 +162,25 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_version;
+
+    #[test]
+    fn valid_manifest_versions() {
+        assert_eq!(validate_version("0.1.0").unwrap(), "0.1.0");
+        assert_eq!(validate_version("1.2.3.4").unwrap(), "1.2.3.4");
+        assert_eq!(validate_version("1").unwrap(), "1");
+    }
+
+    #[test]
+    fn rejects_invalid_and_malicious_versions() {
+        assert!(validate_version("").is_err());
+        assert!(validate_version("1.2.3.4.5").is_err());
+        assert!(validate_version("../../evil").is_err());
+        assert!(validate_version("0.1.0'; calc; '").is_err());
+        assert!(validate_version("0..1").is_err());
+    }
 }

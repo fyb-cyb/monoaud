@@ -63,6 +63,18 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Clamp numeric parameters to safe finite ranges.
+    pub fn sanitized(self) -> Self {
+        Self {
+            mode: self.mode,
+            balance: if self.balance.is_finite() { self.balance.clamp(0.0, 1.0) } else { 0.5 },
+            gain: if self.gain.is_finite() { self.gain.clamp(0.0, 2.0) } else { 1.0 },
+            soft_clip: self.soft_clip,
+        }
+    }
+}
+
 /// Popup -> service worker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -214,5 +226,26 @@ mod tests {
         let rjson = serde_json::to_string(&resp).unwrap();
         let rparsed: PopupResponse = serde_json::from_str(&rjson).unwrap();
         assert_eq!(rparsed, resp);
+    }
+
+    #[test]
+    fn settings_sanitized_clamps_out_of_range_and_non_finite() {
+        let dirty = Settings {
+            mode: MonoMode::EqualPower,
+            balance: f32::NAN,
+            gain: f32::INFINITY,
+            soft_clip: true,
+        }
+        .sanitized();
+        assert_eq!(dirty.balance, 0.5);
+        assert_eq!(dirty.gain, 1.0);
+        assert_eq!(dirty.mode, MonoMode::EqualPower);
+        assert!(dirty.soft_clip);
+
+        let clamped =
+            Settings { mode: MonoMode::LeftOnly, balance: -1.5, gain: 99.0, soft_clip: false }
+                .sanitized();
+        assert_eq!(clamped.balance, 0.0);
+        assert_eq!(clamped.gain, 2.0);
     }
 }
