@@ -1,10 +1,14 @@
+<p align="center">
+  <img src="logo.png" alt="MonoAud" width="520" />
+</p>
+
 # MonoAud
 
 > Açık Chrome sekmesinin sesini **mono**'ya çevirir. Rust ile yazıldı, WebAssembly'ye derlenir. Açık kaynak.
 
 [English](README.md)
 
-**Durum:** 🚧 erken geliştirme — yalnızca iskelet. Bkz. [docs/TASKS.md](docs/TASKS.md).
+**Durum:** ✅ çekirdek özellikler tamamlandı ve `dist/` içine paketlendi. Chrome'da paketlenmemiş olarak yüklenmeye hazır; bkz. [docs/TASKS.md](docs/TASKS.md).
 
 ## Neden?
 - Tek kulakta işitme kaybı
@@ -13,13 +17,14 @@
 
 Windows/macOS'ta sistem geneli mono ayarı var; MonoAud bunu **sekme bazında** yapar.
 
-## Planlanan özellikler
-- Tek tıkla mono
+## Özellikler
+- Tek tıkla mono (aynı anda birden fazla sekmeyi destekler)
 - Modlar: ortalama, eşit güç, sadece sol, sadece sağ
-- Denge ve ses seviyesi
-- 5.1 / 7.1 desteği
+- Denge, ses seviyesi ve yumuşak sınırlayıcı (soft limiter)
+- 5.1 / 7.1 surround desteği (ITU-R BS.775)
 - Klavye kısayolu `Alt+Shift+M`
-- Veri toplamaz, internete bağlanmaz
+- Türkçe ve İngilizce arayüz desteği (`_locales/{tr,en}`)
+- Veri toplamaz, internete bağlanmaz, host izni istemez
 
 ## Kaynaktan derleme
 ```sh

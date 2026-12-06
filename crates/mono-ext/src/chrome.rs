@@ -52,4 +52,8 @@ extern "C" {
 
     #[wasm_bindgen(js_namespace = ["chrome", "storage", "sync"], js_name = set)]
     pub fn storage_sync_set(items: &JsValue) -> js_sys::Promise;
+
+    // chrome.i18n ---------------------------------------------------------
+    #[wasm_bindgen(js_namespace = ["chrome", "i18n"], js_name = getMessage)]
+    pub fn i18n_get_message(name: &str) -> String;
 }

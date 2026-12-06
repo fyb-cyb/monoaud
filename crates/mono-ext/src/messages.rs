@@ -4,7 +4,8 @@
 //! context can ignore messages that are not for it). Keep this file the
 //! single source of truth; the JS bootstraps only forward raw values.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use wasm_bindgen::JsValue;
 
 pub type TabId = i32;
 
@@ -28,6 +29,24 @@ impl MonoMode {
             MonoMode::RightOnly => 3,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MonoMode::Average => "average",
+            MonoMode::EqualPower => "equal_power",
+            MonoMode::LeftOnly => "left_only",
+            MonoMode::RightOnly => "right_only",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "equal_power" => MonoMode::EqualPower,
+            "left_only" => MonoMode::LeftOnly,
+            "right_only" => MonoMode::RightOnly,
+            _ => MonoMode::Average,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -45,7 +64,7 @@ impl Default for Settings {
 }
 
 /// Popup -> service worker.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PopupRequest {
     GetStatus { tab_id: TabId },
@@ -54,7 +73,7 @@ pub enum PopupRequest {
 }
 
 /// Service worker -> popup.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PopupResponse {
     Status { tab_id: TabId, active: bool, settings: Settings },
@@ -62,7 +81,7 @@ pub enum PopupResponse {
 }
 
 /// Service worker -> offscreen.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OffscreenCommand {
     Start { tab_id: TabId, stream_id: String, settings: Settings },
@@ -71,7 +90,7 @@ pub enum OffscreenCommand {
 }
 
 /// Offscreen -> service worker.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OffscreenEvent {
     Ready,
@@ -80,8 +99,120 @@ pub enum OffscreenEvent {
     Failed { tab_id: TabId, message: String },
 }
 
-/// Envelope used on the wire: `{ target: "...", ...payload }`.
+/// Any message directed at the background service worker.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum BackgroundMessage {
+    Popup(PopupRequest),
+    Offscreen(OffscreenEvent),
+}
+
+/// Wire envelope: `{ target: "...", ...payload }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Envelope<T> {
+    pub target: String,
+    #[serde(flatten)]
+    pub payload: T,
+}
+
+/// Envelope targets used on the wire.
 pub mod target {
     pub const BACKGROUND: &str = "background";
     pub const OFFSCREEN: &str = "offscreen";
+}
+
+/// Serialize a value into a plain JS object/value (never `Map` for flattened structs).
+pub fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    value.serialize(&serializer).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Wrap `payload` in `{ target, ...payload }` as a plain JS object.
+pub fn envelope_to_js<T: Serialize>(target: &str, payload: T) -> Result<JsValue, JsValue> {
+    to_js(&Envelope { target: target.to_string(), payload })
+}
+
+/// Deserialize a JS value produced by `chrome.runtime` messaging or storage.
+pub fn from_js<T: DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
+    serde_wasm_bindgen::from_value(value).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Extract a readable error string from a `JsValue`.
+pub fn js_err_to_string(err: JsValue) -> String {
+    if let Some(s) = err.as_string() {
+        return s;
+    }
+    if err.is_object() {
+        if let Ok(msg) = js_sys::Reflect::get(&err, &JsValue::from_str("message")) {
+            if let Some(s) = msg.as_string() {
+                return s;
+            }
+        }
+    }
+    format!("{err:?}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_mode_abi_matches_dsp() {
+        assert_eq!(MonoMode::Average.abi(), mono_dsp::Mode::Average as u32);
+        assert_eq!(MonoMode::EqualPower.abi(), mono_dsp::Mode::EqualPower as u32);
+        assert_eq!(MonoMode::LeftOnly.abi(), mono_dsp::Mode::LeftOnly as u32);
+        assert_eq!(MonoMode::RightOnly.abi(), mono_dsp::Mode::RightOnly as u32);
+    }
+
+    #[test]
+    fn mono_mode_string_round_trip() {
+        for mode in
+            [MonoMode::Average, MonoMode::EqualPower, MonoMode::LeftOnly, MonoMode::RightOnly]
+        {
+            assert_eq!(MonoMode::from_str_lossy(mode.as_str()), mode);
+        }
+        assert_eq!(MonoMode::from_str_lossy("unknown"), MonoMode::Average);
+    }
+
+    #[test]
+    fn envelope_and_background_message_json_round_trip() {
+        let env = Envelope {
+            target: target::BACKGROUND.to_string(),
+            payload: PopupRequest::Toggle { tab_id: 42 },
+        };
+        let json = serde_json::to_string(&env).unwrap();
+        assert!(json.contains(r#""target":"background""#));
+        assert!(json.contains(r#""type":"toggle""#));
+
+        let decoded: BackgroundMessage = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, BackgroundMessage::Popup(PopupRequest::Toggle { tab_id: 42 }));
+
+        let ready_env =
+            Envelope { target: target::BACKGROUND.to_string(), payload: OffscreenEvent::Ready };
+        let ready_json = serde_json::to_string(&ready_env).unwrap();
+        let ready_decoded: BackgroundMessage = serde_json::from_str(&ready_json).unwrap();
+        assert_eq!(ready_decoded, BackgroundMessage::Offscreen(OffscreenEvent::Ready));
+    }
+
+    #[test]
+    fn offscreen_command_and_popup_response_round_trip() {
+        let cmd = OffscreenCommand::Start {
+            tab_id: 7,
+            stream_id: "stream-abc".to_string(),
+            settings: Settings {
+                mode: MonoMode::EqualPower,
+                balance: 0.25,
+                gain: 1.4,
+                soft_clip: true,
+            },
+        };
+        let json = serde_json::to_string(&cmd).unwrap();
+        let parsed: OffscreenCommand = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, cmd);
+
+        let resp = PopupResponse::Status { tab_id: 7, active: true, settings: Settings::default() };
+        let rjson = serde_json::to_string(&resp).unwrap();
+        let rparsed: PopupResponse = serde_json::from_str(&rjson).unwrap();
+        assert_eq!(rparsed, resp);
+    }
 }

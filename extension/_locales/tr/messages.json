@@ -11,5 +11,6 @@
   "modeLeft": { "message": "Sadece sol" },
   "modeRight": { "message": "Sadece sağ" },
   "balance": { "message": "Denge" },
-  "gain": { "message": "Ses seviyesi" }
+  "gain": { "message": "Ses seviyesi" },
+  "softClip": { "message": "Yumuşak sınırlayıcı" }
 }

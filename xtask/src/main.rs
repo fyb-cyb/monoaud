@@ -89,12 +89,32 @@ fn build() -> Result {
         }
     }
 
-    println!("\nBuilt: {}\nLoad it in chrome://extensions -> Developer mode -> Load unpacked", dist.display());
+    println!(
+        "\nBuilt: {}\nLoad it in chrome://extensions -> Developer mode -> Load unpacked",
+        dist.display()
+    );
     Ok(())
 }
 
+fn manifest_version(manifest_path: &Path) -> Result<String> {
+    let text = fs::read_to_string(manifest_path)
+        .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("\"version\"") {
+            if let Some((_, val)) = rest.split_once(':') {
+                let ver = val.trim().trim_end_matches(',').trim().trim_matches('"');
+                if !ver.is_empty() {
+                    return Ok(ver.to_string());
+                }
+            }
+        }
+    }
+    Err(format!("missing \"version\" in {}", manifest_path.display()))
+}
+
 fn dist() -> Result {
-    let version = env!("CARGO_PKG_VERSION"); // TODO: read from extension/manifest.json
+    let version = manifest_version(&root().join("extension").join("manifest.json"))?;
     let zip = root().join("target").join(format!("monoaud-{version}.zip"));
     let _ = fs::remove_file(&zip);
     let dist = dist_dir();

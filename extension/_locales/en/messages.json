@@ -11,5 +11,6 @@
   "modeLeft": { "message": "Left only" },
   "modeRight": { "message": "Right only" },
   "balance": { "message": "Balance" },
-  "gain": { "message": "Volume" }
+  "gain": { "message": "Volume" },
+  "softClip": { "message": "Soft limiter" }
 }

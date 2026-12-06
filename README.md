@@ -1,10 +1,14 @@
+<p align="center">
+  <img src="logo.png" alt="MonoAud" width="520" />
+</p>
+
 # MonoAud
 
 > Convert the current Chrome tab's audio to **mono**. Written in Rust, compiled to WebAssembly. Open source.
 
 [Türkçe](README.tr.md)
 
-**Status:** 🚧 early development — skeleton only. See [docs/TASKS.md](docs/TASKS.md).
+**Status:** ✅ core features implemented and packaged in `dist/`. Ready to load unpacked in Chrome; see [docs/TASKS.md](docs/TASKS.md).
 
 ## Why?
 - Hearing loss in one ear
@@ -13,12 +17,13 @@
 
 Windows/macOS have a system-wide mono switch. MonoAud does it **per tab**.
 
-## Features (planned)
-- One-click mono for the current tab
+## Features
+- One-click mono for the current tab (supports multiple tabs simultaneously)
 - Modes: average, equal-power, left only, right only
-- Balance & volume control
-- 5.1 / 7.1 downmix
+- Balance, volume, and soft limiter controls
+- 5.1 / 7.1 surround downmix (ITU-R BS.775)
 - Keyboard shortcut `Alt+Shift+M`
+- English & Turkish localization (`_locales/{en,tr}`)
 - No data collection, no network access, no host permissions
 
 ## Build from source
