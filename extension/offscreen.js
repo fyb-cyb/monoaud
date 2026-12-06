@@ -1,0 +1,15 @@
+// Offscreen document bootstrap. Logic lives in
+// crates/mono-ext/src/offscreen.rs.
+
+import init, { offscreen_start, offscreen_on_message } from "./pkg/mono_ext.js";
+
+const ready = init().then(() => offscreen_start());
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.target !== "offscreen") return false;
+  ready
+    .then(() => offscreen_on_message(message))
+    .then(sendResponse)
+    .catch((err) => sendResponse({ type: "failed", message: String(err) }));
+  return true;
+});

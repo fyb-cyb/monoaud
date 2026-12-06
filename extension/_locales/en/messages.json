@@ -1,0 +1,15 @@
+{
+  "extName": { "message": "MonoAud – Mono Tab Audio" },
+  "extDescription": { "message": "Convert the current tab's audio to mono. Open source, written in Rust." },
+  "cmdToggle": { "message": "Toggle mono for the current tab" },
+  "toggle": { "message": "Toggle mono" },
+  "statusOn": { "message": "Mono" },
+  "statusOff": { "message": "Off" },
+  "mode": { "message": "Mode" },
+  "modeAverage": { "message": "Average" },
+  "modeEqualPower": { "message": "Equal power" },
+  "modeLeft": { "message": "Left only" },
+  "modeRight": { "message": "Right only" },
+  "balance": { "message": "Balance" },
+  "gain": { "message": "Volume" }
+}

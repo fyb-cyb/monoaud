@@ -1,0 +1,136 @@
+//! Build tool. Usage:
+//!
+//! ```text
+//! cargo xtask build   # build wasm + assemble dist/ (load it as "unpacked" in Chrome)
+//! cargo xtask dist    # build + zip into target/monoaud-<version>.zip
+//! cargo xtask clean   # remove dist/
+//! ```
+//!
+//! Requires: `wasm32-unknown-unknown` target and `wasm-bindgen-cli` whose
+//! version matches the `wasm-bindgen` crate in Cargo.lock.
+//! Optional: `wasm-opt` (binaryen) on PATH for smaller output.
+
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::{exit, Command},
+};
+
+const TARGET: &str = "wasm32-unknown-unknown";
+
+fn main() {
+    let task = env::args().nth(1).unwrap_or_default();
+    let result = match task.as_str() {
+        "build" => build(),
+        "dist" => build().and_then(|_| dist()),
+        "clean" => clean(),
+        _ => {
+            eprintln!("usage: cargo xtask <build|dist|clean>");
+            exit(2);
+        }
+    };
+    if let Err(e) = result {
+        eprintln!("xtask error: {e}");
+        exit(1);
+    }
+}
+
+type Result<T = ()> = std::result::Result<T, String>;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
+}
+
+fn dist_dir() -> PathBuf {
+    root().join("dist")
+}
+
+fn run(cmd: &mut Command) -> Result {
+    println!("> {cmd:?}");
+    let status = cmd.status().map_err(|e| format!("failed to spawn {cmd:?}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("command failed: {cmd:?}"))
+    }
+}
+
+fn build() -> Result {
+    let root = root();
+    let dist = dist_dir();
+    let pkg = dist.join("pkg");
+    let wasm_out = root.join("target").join(TARGET).join("release");
+
+    // 1. Compile both wasm crates.
+    run(Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .current_dir(&root)
+        .args(["build", "--release", "--target", TARGET, "-p", "mono-ext", "-p", "mono-worklet"]))?;
+
+    // 2. Fresh dist/ with static extension files.
+    let _ = fs::remove_dir_all(&dist);
+    copy_dir(&root.join("extension"), &dist)?;
+    fs::create_dir_all(&pkg).map_err(|e| e.to_string())?;
+
+    // 3. wasm-bindgen for the extension logic.
+    run(Command::new("wasm-bindgen")
+        .arg(wasm_out.join("mono_ext.wasm"))
+        .args(["--target", "web", "--no-typescript", "--out-dir"])
+        .arg(&pkg))?;
+
+    // 4. Raw worklet wasm (no bindgen).
+    fs::copy(wasm_out.join("mono_worklet.wasm"), pkg.join("mono_worklet.wasm"))
+        .map_err(|e| format!("copy mono_worklet.wasm: {e}"))?;
+
+    // 5. Optional size optimization.
+    for wasm in ["mono_ext_bg.wasm", "mono_worklet.wasm"] {
+        let path = pkg.join(wasm);
+        if Command::new("wasm-opt").arg("--version").output().is_ok() {
+            run(Command::new("wasm-opt").args(["-Os", "-o"]).arg(&path).arg(&path))?;
+        }
+    }
+
+    println!("\nBuilt: {}\nLoad it in chrome://extensions -> Developer mode -> Load unpacked", dist.display());
+    Ok(())
+}
+
+fn dist() -> Result {
+    let version = env!("CARGO_PKG_VERSION"); // TODO: read from extension/manifest.json
+    let zip = root().join("target").join(format!("monoaud-{version}.zip"));
+    let _ = fs::remove_file(&zip);
+    let dist = dist_dir();
+
+    if cfg!(windows) {
+        run(Command::new("powershell").args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "Compress-Archive -Path '{}\\*' -DestinationPath '{}'",
+                dist.display(),
+                zip.display()
+            ),
+        ]))?;
+    } else {
+        run(Command::new("zip").current_dir(&dist).args(["-r", "-q"]).arg(&zip).arg("."))?;
+    }
+    println!("Packaged: {}", zip.display());
+    Ok(())
+}
+
+fn clean() -> Result {
+    let _ = fs::remove_dir_all(dist_dir());
+    Ok(())
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result {
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(from).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let dest = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &dest)?;
+        } else if entry.file_name() != "README.md" {
+            fs::copy(entry.path(), &dest).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}

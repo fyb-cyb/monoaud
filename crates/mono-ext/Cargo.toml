@@ -1,0 +1,49 @@
+[package]
+name = "mono-ext"
+description = "Extension logic (service worker, offscreen document, popup) via wasm-bindgen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+console_error_panic_hook.workspace = true
+
+[dependencies.web-sys]
+workspace = true
+features = [
+  "console",
+  "Window",
+  "Document",
+  "Element",
+  "HtmlElement",
+  "HtmlInputElement",
+  "HtmlSelectElement",
+  "Event",
+  "EventTarget",
+  "MediaDevices",
+  "MediaStream",
+  "MediaStreamConstraints",
+  "Navigator",
+  "AudioContext",
+  "AudioContextOptions",
+  "AudioNode",
+  "AudioDestinationNode",
+  "AudioWorklet",
+  "AudioWorkletNode",
+  "AudioWorkletNodeOptions",
+  "MediaStreamAudioSourceNode",
+  "GainNode",
+  "AudioParam",
+  "MessagePort",
+  "Response",
+]

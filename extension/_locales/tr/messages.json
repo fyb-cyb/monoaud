@@ -1,0 +1,15 @@
+{
+  "extName": { "message": "MonoAud – Mono Sekme Sesi" },
+  "extDescription": { "message": "Açık sekmenin sesini mono'ya çevirir. Açık kaynak, Rust ile yazıldı." },
+  "cmdToggle": { "message": "Bu sekmede mono'yu aç/kapat" },
+  "toggle": { "message": "Mono aç/kapat" },
+  "statusOn": { "message": "Mono" },
+  "statusOff": { "message": "Kapalı" },
+  "mode": { "message": "Mod" },
+  "modeAverage": { "message": "Ortalama" },
+  "modeEqualPower": { "message": "Eşit güç" },
+  "modeLeft": { "message": "Sadece sol" },
+  "modeRight": { "message": "Sadece sağ" },
+  "balance": { "message": "Denge" },
+  "gain": { "message": "Ses seviyesi" }
+}

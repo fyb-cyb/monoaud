@@ -1,0 +1,46 @@
+/* TODO(v0.2): final design. Placeholder styles only. */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  width: 260px;
+  margin: 0;
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+h1 {
+  font-size: 16px;
+  margin: 0;
+}
+
+#settings {
+  display: grid;
+  gap: 8px;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+button {
+  padding: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+#error {
+  color: #c62828;
+  font-size: 12px;
+}

@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy (native)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (wasm)
+        run: cargo clippy --target wasm32-unknown-unknown -p mono-ext -p mono-worklet -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+
+  build:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli (matching Cargo.lock)
+        run: |
+          VERSION=$(cargo pkgid -p wasm-bindgen | sed 's/.*[#@]//')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+      - name: Build extension
+        run: cargo xtask dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: monoaud-extension
+          path: target/monoaud-*.zip

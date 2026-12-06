@@ -1,0 +1,10 @@
+[package]
+name = "mono-dsp"
+description = "Pure, allocation-free stereo/multichannel to mono downmix algorithms."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]

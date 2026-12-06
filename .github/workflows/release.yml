@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install wasm-bindgen-cli (matching Cargo.lock)
+        run: |
+          VERSION=$(cargo pkgid -p wasm-bindgen | sed 's/.*[#@]//')
+          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+      - name: Build extension
+        run: cargo xtask dist
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" target/monoaud-*.zip --generate-notes
