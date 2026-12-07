@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [S
 
 ## [Unreleased]
 
+## [0.5.5-pre] - 2026-12-08
+### Added
+- `spec/spec-process-cicd-ci.md`, `spec/spec-process-cicd-release.md`: formal CI/CD workflow specifications covering triggers, quality gates, security controls, and release validation.
+
+### Changed
+- `.github/workflows/ci.yml`: add `workflow_dispatch` trigger, non-`main` concurrency cancellation, job timeouts, `wasm-bindgen-cli` caching, and strict artifact upload with 14-day retention.
+- `.github/workflows/release.yml`: scope root permissions to `contents: read` (granting `contents: write` only to `release`), add `verify` job checking tag/manifest/`Cargo.toml` version alignment and running fmt/clippy/test gates, cache `wasm-bindgen-cli`, generate SHA-256 checksums for release archives, and pass `--verify-tag` when creating releases.
+
 ## [0.5.0-pre] - 2026-12-07
 ### Changed
 - `Cargo.toml`: enable `opt-level = 3` in release builds for `mono-dsp` and `mono-worklet` while keeping `opt-level = "s"` for `mono-ext`.

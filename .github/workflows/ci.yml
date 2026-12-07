@@ -4,9 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,6 +19,7 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -34,19 +40,35 @@ jobs:
   build:
     runs-on: ubuntu-latest
     needs: check
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: Install wasm-bindgen-cli (matching Cargo.lock)
+      - name: Resolve wasm-bindgen version
+        id: wasm-bindgen-ver
+        shell: bash
         run: |
+          set -euo pipefail
           VERSION=$(cargo pkgid -p wasm-bindgen | sed 's/.*[#@]//')
-          cargo install wasm-bindgen-cli --version "$VERSION" --locked
+          [[ -n "$VERSION" ]] || { echo "Failed to resolve wasm-bindgen version" >&2; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Cache wasm-bindgen-cli
+        id: cache-wasm-bindgen
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: ${{ runner.os }}-wasm-bindgen-cli-${{ steps.wasm-bindgen-ver.outputs.version }}
+      - name: Install wasm-bindgen-cli (matching Cargo.lock)
+        if: steps.cache-wasm-bindgen.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "${{ steps.wasm-bindgen-ver.outputs.version }}" --locked
       - name: Build extension
         run: cargo xtask dist
       - uses: actions/upload-artifact@v4
         with:
           name: monoaud-extension
           path: target/monoaud-*.zip
+          if-no-files-found: error
+          retention-days: 14
