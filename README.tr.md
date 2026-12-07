@@ -39,4 +39,4 @@ cargo xtask build
 - **Destek ve Hata Bildirimi:** Sorularınız veya karşılaştığınız sorunlar için [GitHub Issues](https://github.com/fyb-cyb/monoaud/issues) üzerinden kayıt açabilirsiniz.
 
 ## Lisans
-[MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE), tercihinize göre.
+[MIT Lisansı](LICENSE) altında lisanslanmıştır.

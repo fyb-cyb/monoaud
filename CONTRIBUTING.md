@@ -14,4 +14,4 @@ Thanks for helping! Quick start:
    ```
 5. Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat(dsp): ...`).
 
-By contributing you agree your work is dual-licensed under MIT OR Apache-2.0.
+By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE) (maintained by [@fyb-cyb](https://github.com/fyb-cyb)).

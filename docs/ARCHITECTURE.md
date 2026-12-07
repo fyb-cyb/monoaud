@@ -124,7 +124,7 @@ monoaud/
 ├── CONTRIBUTING.md
 ├── PRIVACY.md                  # "hiçbir veri toplanmaz / gönderilmez"
 ├── CHANGELOG.md
-└── LICENSE-MIT, LICENSE-APACHE
+└── LICENSE
 ```
 
 ---
