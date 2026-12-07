@@ -6,14 +6,14 @@
 
 > Açık Chrome sekmesinin sesini **mono**'ya çevirir. Rust ile yazıldı, WebAssembly'ye derlenir. Açık kaynak.
 
-[English](README.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [हिन्दी](README.hi.md) · [Español](README.es.md) · [العربية](README.ar.md) · [Français](README.fr.md) · [বাংলা](README.bn.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md) · [Bahasa Indonesia](README.id.md) · **Türkçe**
 
 **Durum:** ✅ çekirdek özellikler tamamlandı ve `dist/` içine paketlendi. Chrome'da paketlenmemiş olarak yüklenmeye hazır; bkz. [docs/TASKS.md](docs/TASKS.md).
 
 ## Neden?
 - Tek kulakta işitme kaybı
 - Tek kulaklıkla dinleme
-- Kötü miksajlı stereo kayıtlar
+- Kötü miksajlı stereo kayıtlar (ör. bir tarafa yatırılmış enstrümanlar)
 
 Windows/macOS'ta sistem geneli mono ayarı var; MonoAud bunu **sekme bazında** yapar.
 
@@ -27,16 +27,26 @@ Windows/macOS'ta sistem geneli mono ayarı var; MonoAud bunu **sekme bazında** 
 - Veri toplamaz, internete bağlanmaz, host izni istemez
 
 ## Kaynaktan derleme
+Gereksinimler: [Rust](https://rustup.rs), `wasm32-unknown-unknown` hedefi ve `wasm-bindgen-cli`.
+
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli   # sürüm Cargo.lock ile aynı olmalı
 cargo xtask build
 ```
-`chrome://extensions` → **Geliştirici modu** → **Paketlenmemiş öğe yükle** → `dist/` klasörü.
+
+Ardından `chrome://extensions` sayfasını açın, **Geliştirici modu**nu etkinleştirin, **Paketlenmemiş öğe yükle**ye tıklayın ve `dist/` klasörünü seçin.
+
+## Nasıl çalışır?
+`chrome.tabCapture` → offscreen belgesi → Rust DSP çalıştıran `AudioWorklet` → hoparlörler.
+Ayrıntılar için bkz. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Gizlilik ve Destek
 - **Gizlilik:** MonoAud sesi %100 yerel olarak işler; veri toplamaz ve ağ isteği yapmaz — bkz. [PRIVACY.md](PRIVACY.md).
 - **Destek ve Hata Bildirimi:** Sorularınız veya karşılaştığınız sorunlar için [GitHub Issues](https://github.com/fyb-cyb/monoaud/issues) üzerinden kayıt açabilirsiniz.
+
+## Katkıda bulunma
+Bkz. [CONTRIBUTING.md](CONTRIBUTING.md) ve [AGENTS.md](AGENTS.md).
 
 ## Lisans
 [MIT Lisansı](LICENSE) altında lisanslanmıştır.

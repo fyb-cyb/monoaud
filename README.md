@@ -6,7 +6,7 @@
 
 > Convert the current Chrome tab's audio to **mono**. Written in Rust, compiled to WebAssembly. Open source.
 
-[Türkçe](README.tr.md)
+**English** · [简体中文](README.zh-CN.md) · [हिन्दी](README.hi.md) · [Español](README.es.md) · [العربية](README.ar.md) · [Français](README.fr.md) · [বাংলা](README.bn.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru.md) · [Bahasa Indonesia](README.id.md) · [Türkçe](README.tr.md)
 
 **Status:** ✅ core features implemented and packaged in `dist/`. Ready to load unpacked in Chrome; see [docs/TASKS.md](docs/TASKS.md).
 
