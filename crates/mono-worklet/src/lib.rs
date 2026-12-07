@@ -12,9 +12,17 @@
 //!
 //! Real-time rules: no allocation after `mono_init`, no panics, no locks.
 
+#![cfg_attr(all(not(test), target_arch = "wasm32"), no_std)]
+
 use core::cell::UnsafeCell;
 
 use mono_dsp::{Mode, Params};
+
+#[cfg(all(not(test), target_arch = "wasm32"))]
+#[panic_handler]
+fn panic(_info: &core::panic::PanicInfo<'_>) -> ! {
+    core::arch::wasm32::unreachable()
+}
 
 /// One Web Audio render quantum.
 pub const FRAMES: usize = 128;
@@ -23,6 +31,7 @@ pub const MAX_CHANNELS: usize = 8;
 
 struct WorkletState {
     buffers: [[f32; FRAMES]; MAX_CHANNELS],
+    scratch: [f32; FRAMES],
     params: Params,
 }
 
@@ -39,7 +48,8 @@ impl SyncCell {
     const fn new() -> Self {
         Self(UnsafeCell::new(WorkletState {
             buffers: [[0.0; FRAMES]; MAX_CHANNELS],
-            params: Params { mode: Mode::Average, balance: 0.5, gain: 1.0, soft_clip: false },
+            scratch: [0.0; FRAMES],
+            params: Params::DEFAULT,
         }))
     }
 
@@ -100,25 +110,31 @@ pub extern "C" fn mono_process(frames: u32, channels: u32) {
 
     // SAFETY: single-threaded worklet; all slices remain disjoint within this call.
     let state = unsafe { STATE.get_mut() };
-    let params = &state.params;
 
     match channels {
         1 => {
-            mono_dsp::process_mono(&mut state.buffers[0][..frames], params);
+            mono_dsp::process_mono(&mut state.buffers[0][..frames], &state.params);
         }
         2 => {
             let (first, rest) = state.buffers.split_at_mut(1);
-            mono_dsp::downmix_stereo(&mut first[0][..frames], &mut rest[0][..frames], params);
+            mono_dsp::downmix_stereo(
+                &mut first[0][..frames],
+                &mut rest[0][..frames],
+                &state.params,
+            );
         }
         _ => {
-            let mut out = [0.0_f32; FRAMES];
             let mut slices: [&[f32]; MAX_CHANNELS] = [&[]; MAX_CHANNELS];
-            for c in 0..channels {
-                slices[c] = &state.buffers[c][..frames];
+            for (dst, src) in slices.iter_mut().zip(&state.buffers).take(channels) {
+                *dst = &src[..frames];
             }
-            mono_dsp::downmix_multichannel(&slices[..channels], &mut out[..frames], params);
+            mono_dsp::downmix_multichannel(
+                &slices[..channels],
+                &mut state.scratch[..frames],
+                &state.params,
+            );
             for buf in state.buffers.iter_mut().take(channels) {
-                buf[..frames].copy_from_slice(&out[..frames]);
+                buf[..frames].copy_from_slice(&state.scratch[..frames]);
             }
         }
     }

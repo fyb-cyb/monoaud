@@ -54,11 +54,14 @@ pub async fn offscreen_start() -> Result<(), JsValue> {
     let ctx = web_sys::AudioContext::new_with_context_options(&opts)?;
 
     let script_url = chrome::runtime_get_url(WORKLET_SCRIPT);
-    JsFuture::from(ctx.audio_worklet()?.add_module(&script_url)?).await?;
+    let add_module_fut = JsFuture::from(ctx.audio_worklet()?.add_module(&script_url)?);
 
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("missing window"))?;
     let wasm_url = chrome::runtime_get_url(WORKLET_WASM);
-    let resp_val = JsFuture::from(window.fetch_with_str(&wasm_url)).await?;
+    let fetch_fut = JsFuture::from(window.fetch_with_str(&wasm_url));
+
+    add_module_fut.await?;
+    let resp_val = fetch_fut.await?;
     let resp: web_sys::Response = resp_val.dyn_into()?;
     if !resp.ok() {
         return Err(JsValue::from_str(&format!(
@@ -67,8 +70,7 @@ pub async fn offscreen_start() -> Result<(), JsValue> {
         )));
     }
     let buf = JsFuture::from(resp.array_buffer()?).await?;
-    let bytes = js_sys::Uint8Array::new(&buf);
-    let module_val = JsFuture::from(js_sys::WebAssembly::compile(&bytes)).await?;
+    let module_val = JsFuture::from(js_sys::WebAssembly::compile(&buf)).await?;
     let worklet_module: js_sys::WebAssembly::Module = module_val.dyn_into()?;
 
     STATE.with(|cell| {
@@ -114,27 +116,11 @@ pub async fn offscreen_on_message(message: JsValue) -> Result<JsValue, JsValue> 
 
 fn settings_to_params_js(settings: &Settings) -> Result<JsValue, JsValue> {
     let obj = js_sys::Object::new();
-    js_sys::Reflect::set(&obj, &JsValue::from_str("type"), &JsValue::from_str("params"))?;
-    js_sys::Reflect::set(
-        &obj,
-        &JsValue::from_str("mode"),
-        &JsValue::from_f64(settings.mode.abi() as f64),
-    )?;
-    js_sys::Reflect::set(
-        &obj,
-        &JsValue::from_str("balance"),
-        &JsValue::from_f64(settings.balance as f64),
-    )?;
-    js_sys::Reflect::set(
-        &obj,
-        &JsValue::from_str("gain"),
-        &JsValue::from_f64(settings.gain as f64),
-    )?;
-    js_sys::Reflect::set(
-        &obj,
-        &JsValue::from_str("soft_clip"),
-        &JsValue::from_bool(settings.soft_clip),
-    )?;
+    crate::set_js_prop(&obj, "type", &JsValue::from_str("params"))?;
+    crate::set_js_prop(&obj, "mode", &JsValue::from_f64(settings.mode.abi() as f64))?;
+    crate::set_js_prop(&obj, "balance", &JsValue::from_f64(settings.balance as f64))?;
+    crate::set_js_prop(&obj, "gain", &JsValue::from_f64(settings.gain as f64))?;
+    crate::set_js_prop(&obj, "soft_clip", &JsValue::from_bool(settings.soft_clip))?;
     Ok(obj.into())
 }
 
@@ -155,19 +141,11 @@ async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result
     }
 
     let mandatory = js_sys::Object::new();
-    js_sys::Reflect::set(
-        &mandatory,
-        &JsValue::from_str("chromeMediaSource"),
-        &JsValue::from_str("tab"),
-    )?;
-    js_sys::Reflect::set(
-        &mandatory,
-        &JsValue::from_str("chromeMediaSourceId"),
-        &JsValue::from_str(stream_id),
-    )?;
+    crate::set_js_prop(&mandatory, "chromeMediaSource", &JsValue::from_str("tab"))?;
+    crate::set_js_prop(&mandatory, "chromeMediaSourceId", &JsValue::from_str(stream_id))?;
 
     let audio_constraints = js_sys::Object::new();
-    js_sys::Reflect::set(&audio_constraints, &JsValue::from_str("mandatory"), &mandatory)?;
+    crate::set_js_prop(&audio_constraints, "mandatory", &mandatory)?;
 
     let constraints = web_sys::MediaStreamConstraints::new();
     constraints.set_audio(&audio_constraints);
@@ -261,12 +239,8 @@ fn build_tab_graph(
     node_opts.set_output_channel_count(&output_counts);
 
     let proc_opts = js_sys::Object::new();
-    js_sys::Reflect::set(&proc_opts, &JsValue::from_str("module"), worklet_module)?;
-    js_sys::Reflect::set(
-        &proc_opts,
-        &JsValue::from_str("settings"),
-        &settings_to_params_js(settings)?,
-    )?;
+    crate::set_js_prop(&proc_opts, "module", worklet_module)?;
+    crate::set_js_prop(&proc_opts, "settings", &settings_to_params_js(settings)?)?;
     node_opts.set_processor_options(Some(&proc_opts));
 
     let worklet = web_sys::AudioWorkletNode::new_with_options(ctx, PROCESSOR_NAME, &node_opts)?;

@@ -28,5 +28,11 @@ pub(crate) fn init_common() {
 
 /// Log helper usable from any context.
 pub(crate) fn log(msg: &str) {
-    web_sys::console::log_1(&JsValue::from_str(&format!("[monoaud] {msg}")));
+    web_sys::console::log_2(&JsValue::from_str("[monoaud]"), &JsValue::from_str(msg));
+}
+
+/// Set a named property on a JS object.
+#[inline]
+pub(crate) fn set_js_prop(obj: &js_sys::Object, key: &str, val: &JsValue) -> Result<(), JsValue> {
+    js_sys::Reflect::set(obj, &JsValue::from_str(key), val).map(|_| ())
 }

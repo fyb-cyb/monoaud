@@ -81,11 +81,12 @@ fn build() -> Result {
     fs::copy(wasm_out.join("mono_worklet.wasm"), pkg.join("mono_worklet.wasm"))
         .map_err(|e| format!("copy mono_worklet.wasm: {e}"))?;
 
-    // 5. Optional size optimization.
-    for wasm in ["mono_ext_bg.wasm", "mono_worklet.wasm"] {
-        let path = pkg.join(wasm);
-        if Command::new("wasm-opt").arg("--version").output().is_ok() {
-            run(Command::new("wasm-opt").args(["-Os", "-o"]).arg(&path).arg(&path))?;
+    // 5. Optional size/speed optimization.
+    let has_wasm_opt = Command::new("wasm-opt").arg("--version").output().is_ok();
+    if has_wasm_opt {
+        for (wasm, opt_flag) in [("mono_ext_bg.wasm", "-Os"), ("mono_worklet.wasm", "-O3")] {
+            let path = pkg.join(wasm);
+            run(Command::new("wasm-opt").args([opt_flag, "-o"]).arg(&path).arg(&path))?;
         }
     }
 
@@ -155,7 +156,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
     for entry in fs::read_dir(from).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let dest = to.join(entry.file_name());
-        if entry.path().is_dir() {
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
             copy_dir(&entry.path(), &dest)?;
         } else if entry.file_name() != "README.md" {
             fs::copy(entry.path(), &dest).map_err(|e| e.to_string())?;

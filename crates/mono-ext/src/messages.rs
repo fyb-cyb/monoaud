@@ -21,7 +21,8 @@ pub enum MonoMode {
 }
 
 impl MonoMode {
-    pub fn abi(self) -> u32 {
+    #[inline]
+    pub const fn abi(self) -> u32 {
         match self {
             MonoMode::Average => 0,
             MonoMode::EqualPower => 1,
@@ -30,7 +31,8 @@ impl MonoMode {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
         match self {
             MonoMode::Average => "average",
             MonoMode::EqualPower => "equal_power",
@@ -60,7 +62,8 @@ pub enum ThemeMode {
 }
 
 impl ThemeMode {
-    pub fn as_str(self) -> &'static str {
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
         match self {
             ThemeMode::Auto => "auto",
             ThemeMode::Light => "light",
@@ -101,6 +104,7 @@ impl Default for Settings {
 
 impl Settings {
     /// Clamp numeric parameters to safe finite ranges.
+    #[inline]
     pub fn sanitized(self) -> Self {
         Self {
             mode: self.mode,
@@ -183,6 +187,13 @@ pub mod target {
     pub const OFFSCREEN: &str = "offscreen";
 }
 
+#[derive(Serialize)]
+struct EnvelopeRef<'a, T: Serialize + ?Sized> {
+    target: &'a str,
+    #[serde(flatten)]
+    payload: &'a T,
+}
+
 /// Serialize a value into a plain JS object/value (never `Map` for flattened structs).
 pub fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
@@ -191,7 +202,7 @@ pub fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
 
 /// Wrap `payload` in `{ target, ...payload }` as a plain JS object.
 pub fn envelope_to_js<T: Serialize>(target: &str, payload: T) -> Result<JsValue, JsValue> {
-    to_js(&Envelope { target: target.to_string(), payload })
+    to_js(&EnvelopeRef { target, payload: &payload })
 }
 
 /// Deserialize a JS value produced by `chrome.runtime` messaging or storage.

@@ -5,6 +5,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [S
 
 ## [Unreleased]
 
+## [0.5.0-pre] - 2026-12-07
+### Changed
+- `Cargo.toml`: enable `opt-level = 3` in release builds for `mono-dsp` and `mono-worklet` while keeping `opt-level = "s"` for `mono-ext`.
+- `mono-dsp`: hoist parameter sanitization, mode/balance weight calculation, and `const SOFT_CLIP: bool` dispatch out of inner sample loops; add `process_mono` identity fast-path; switch N-channel fallback downmix to cache-friendly channel-major accumulation; add unit tests covering `LeftOnly`/`RightOnly` NaN isolation, `EqualPower`, `process_mono` fast-path, and multichannel soft clipping.
+- `mono-worklet`: enable `#![cfg_attr(all(not(test), target_arch = "wasm32"), no_std)]` with `wasm32::unreachable()` panic handler and move multichannel scratch buffer into static `WorkletState` (reducing release `mono_worklet.wasm` size by ~26.7%).
+- `mono-ext`: remove unused `web-sys` features, avoid string allocations in `log` and `envelope_to_js`, share `extract_tab_id`/`query_active_tab_id` in `chrome`, parallelize `storage_local`/`storage_sync`, badge updates, and offscreen `add_module` + `fetch`, compile `ArrayBuffer` directly, and cache popup DOM elements in `PopupDom`.
+- `xtask`: hoist `wasm-opt` detection and run `-O3` on `mono_worklet.wasm` and `-Os` on `mono_ext_bg.wasm`.
+- `.github/workflows/release.yml`: automatically pass `--prerelease` to `gh release create` for hyphenated pre-release tags.
+
 ## [0.2.0] - 2026-12-07
 ### Added
 - 11-language localization (`en`, `zh_CN`, `hi`, `es`, `ar`, `fr`, `bn`, `pt_BR`, `ru`, `id`, `tr`), dynamic `lang`/`dir` RTL layout support for Arabic, and Chrome Web Store SEO-optimized extension names, short names, and descriptions.

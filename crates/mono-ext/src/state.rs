@@ -36,7 +36,7 @@ pub async fn save_active_tabs(tabs: &[TabId]) {
         return;
     };
     let obj = js_sys::Object::new();
-    if js_sys::Reflect::set(&obj, &JsValue::from_str(KEY_ACTIVE_TABS), &val).is_ok() {
+    if crate::set_js_prop(&obj, KEY_ACTIVE_TABS, &val).is_ok() {
         let _ = JsFuture::from(chrome::storage_session_set(&obj)).await;
     }
 }
@@ -69,10 +69,12 @@ pub async fn save_settings(settings: &Settings, persist_sync: bool) {
         return;
     };
     let obj = js_sys::Object::new();
-    if js_sys::Reflect::set(&obj, &JsValue::from_str(KEY_SETTINGS), &val).is_ok() {
-        let _ = JsFuture::from(chrome::storage_local_set(&obj)).await;
-        if persist_sync {
-            let _ = JsFuture::from(chrome::storage_sync_set(&obj)).await;
+    if crate::set_js_prop(&obj, KEY_SETTINGS, &val).is_ok() {
+        let local_fut = JsFuture::from(chrome::storage_local_set(&obj));
+        let sync_fut = persist_sync.then(|| JsFuture::from(chrome::storage_sync_set(&obj)));
+        let _ = local_fut.await;
+        if let Some(sync_fut) = sync_fut {
+            let _ = sync_fut.await;
         }
     }
 }

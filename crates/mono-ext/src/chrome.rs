@@ -4,7 +4,10 @@
 //!
 //! Add new bindings here instead of calling `js_sys::Reflect` ad hoc.
 
-use wasm_bindgen::prelude::*;
+use wasm_bindgen::{prelude::*, JsCast};
+use wasm_bindgen_futures::JsFuture;
+
+use crate::messages::TabId;
 
 #[wasm_bindgen]
 extern "C" {
@@ -62,4 +65,28 @@ extern "C" {
     // chrome.i18n ---------------------------------------------------------
     #[wasm_bindgen(js_namespace = ["chrome", "i18n"], js_name = getMessage)]
     pub fn i18n_get_message(name: &str) -> String;
+}
+
+/// Extract the numeric tab ID from a Chrome `Tab` object.
+pub(crate) fn extract_tab_id(tab: &JsValue) -> Option<TabId> {
+    if !tab.is_object() {
+        return None;
+    }
+    js_sys::Reflect::get(tab, &JsValue::from_str("id"))
+        .ok()
+        .and_then(|v| v.as_f64())
+        .map(|n| n as TabId)
+}
+
+/// Query the active tab in the current window and return its tab ID.
+pub(crate) async fn query_active_tab_id() -> Result<TabId, JsValue> {
+    let query = js_sys::Object::new();
+    crate::set_js_prop(&query, "active", &JsValue::TRUE)?;
+    crate::set_js_prop(&query, "currentWindow", &JsValue::TRUE)?;
+    let tabs_val = JsFuture::from(tabs_query(&query)).await?;
+    let tabs: js_sys::Array = tabs_val.dyn_into()?;
+    if tabs.length() == 0 {
+        return Err(JsValue::from_str("no active tab"));
+    }
+    extract_tab_id(&tabs.get(0)).ok_or_else(|| JsValue::from_str("active tab has no id"))
 }

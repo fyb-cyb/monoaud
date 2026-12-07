@@ -20,7 +20,8 @@ pub enum Mode {
 
 impl Mode {
     /// Convert from the ABI value. Unknown values fall back to `Average`.
-    pub fn from_u32(v: u32) -> Self {
+    #[inline]
+    pub const fn from_u32(v: u32) -> Self {
         match v {
             1 => Mode::EqualPower,
             2 => Mode::LeftOnly,
@@ -42,8 +43,15 @@ pub struct Params {
     pub soft_clip: bool,
 }
 
+impl Params {
+    /// Default runtime parameters.
+    pub const DEFAULT: Self =
+        Self { mode: Mode::Average, balance: 0.5, gain: 1.0, soft_clip: false };
+}
+
 impl Default for Params {
+    #[inline]
     fn default() -> Self {
-        Self { mode: Mode::Average, balance: 0.5, gain: 1.0, soft_clip: false }
+        Self::DEFAULT
     }
 }

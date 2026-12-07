@@ -146,9 +146,9 @@ pub async fn background_on_command(command: String, tab: JsValue) -> Result<(), 
     if command != "toggle-mono" {
         return Ok(());
     }
-    let tab_id = match extract_tab_id(&tab) {
+    let tab_id = match chrome::extract_tab_id(&tab) {
         Some(id) => id,
-        None => query_active_tab_id().await?,
+        None => chrome::query_active_tab_id().await?,
     };
     if let Err(err) = toggle_tab(tab_id).await {
         crate::log(&format!("command toggle failed for tab {tab_id}: {}", js_err_to_string(err)));
@@ -255,11 +255,7 @@ async fn toggle_tab(tab_id: TabId) -> Result<bool, JsValue> {
     }
 
     let capture_opts = js_sys::Object::new();
-    js_sys::Reflect::set(
-        &capture_opts,
-        &JsValue::from_str("targetTabId"),
-        &JsValue::from_f64(tab_id as f64),
-    )?;
+    crate::set_js_prop(&capture_opts, "targetTabId", &JsValue::from_f64(tab_id as f64))?;
     let stream_val = JsFuture::from(chrome::tab_capture_get_media_stream_id(&capture_opts)).await?;
     let stream_id = stream_val
         .as_string()
@@ -312,34 +308,32 @@ async fn send_to_offscreen(cmd: OffscreenCommand) -> Result<JsValue, JsValue> {
 async fn has_offscreen_document() -> Result<bool, JsValue> {
     let filter = js_sys::Object::new();
     let types = js_sys::Array::of1(&JsValue::from_str("OFFSCREEN_DOCUMENT"));
-    js_sys::Reflect::set(&filter, &JsValue::from_str("contextTypes"), &types)?;
+    crate::set_js_prop(&filter, "contextTypes", &types)?;
     let contexts_val = JsFuture::from(chrome::runtime_get_contexts(&filter)).await?;
     let contexts: js_sys::Array = contexts_val.dyn_into()?;
     Ok(contexts.length() > 0)
 }
 
+fn pending_ready_promise() -> Option<js_sys::Promise> {
+    PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
+}
+
 /// Create the offscreen document if it does not exist yet, then wait for
 /// its `OffscreenEvent::Ready`.
 async fn ensure_offscreen_document() -> Result<(), JsValue> {
-    if let Some(promise) =
-        PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
-    {
+    if let Some(promise) = pending_ready_promise() {
         let _ = JsFuture::from(promise).await?;
         return Ok(());
     }
 
     if has_offscreen_document().await? {
-        if let Some(promise) =
-            PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
-        {
+        if let Some(promise) = pending_ready_promise() {
             let _ = JsFuture::from(promise).await?;
         }
         return Ok(());
     }
 
-    if let Some(promise) =
-        PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
-    {
+    if let Some(promise) = pending_ready_promise() {
         let _ = JsFuture::from(promise).await?;
         return Ok(());
     }
@@ -358,14 +352,10 @@ async fn ensure_offscreen_document() -> Result<(), JsValue> {
     }
 
     let params = js_sys::Object::new();
-    js_sys::Reflect::set(&params, &JsValue::from_str("url"), &JsValue::from_str("offscreen.html"))?;
+    crate::set_js_prop(&params, "url", &JsValue::from_str("offscreen.html"))?;
     let reasons = js_sys::Array::of1(&JsValue::from_str("USER_MEDIA"));
-    js_sys::Reflect::set(&params, &JsValue::from_str("reasons"), &reasons)?;
-    js_sys::Reflect::set(
-        &params,
-        &JsValue::from_str("justification"),
-        &JsValue::from_str("Convert tab audio to mono"),
-    )?;
+    crate::set_js_prop(&params, "reasons", &reasons)?;
+    crate::set_js_prop(&params, "justification", &JsValue::from_str("Convert tab audio to mono"))?;
 
     if let Err(err) = JsFuture::from(chrome::offscreen_create_document(&params)).await {
         let pending = PENDING_READY.with(|cell| cell.borrow_mut().take());
@@ -393,52 +383,25 @@ async fn close_offscreen_if_open() {
 
 async fn set_badge(tab_id: TabId, active: bool) {
     let text_details = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(
+    let _ = crate::set_js_prop(&text_details, "tabId", &JsValue::from_f64(tab_id as f64));
+    let _ = crate::set_js_prop(
         &text_details,
-        &JsValue::from_str("tabId"),
-        &JsValue::from_f64(tab_id as f64),
-    );
-    let _ = js_sys::Reflect::set(
-        &text_details,
-        &JsValue::from_str("text"),
+        "text",
         &JsValue::from_str(if active { "M" } else { "" }),
     );
-    let _ = JsFuture::from(chrome::action_set_badge_text(&text_details)).await;
+    let text_fut = JsFuture::from(chrome::action_set_badge_text(&text_details));
 
-    if active {
+    let color_fut = if active {
         let color_details = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(
-            &color_details,
-            &JsValue::from_str("tabId"),
-            &JsValue::from_f64(tab_id as f64),
-        );
-        let _ = js_sys::Reflect::set(
-            &color_details,
-            &JsValue::from_str("color"),
-            &JsValue::from_str("#0e7490"),
-        );
-        let _ = JsFuture::from(chrome::action_set_badge_background_color(&color_details)).await;
-    }
-}
+        let _ = crate::set_js_prop(&color_details, "tabId", &JsValue::from_f64(tab_id as f64));
+        let _ = crate::set_js_prop(&color_details, "color", &JsValue::from_str("#0e7490"));
+        Some(JsFuture::from(chrome::action_set_badge_background_color(&color_details)))
+    } else {
+        None
+    };
 
-fn extract_tab_id(tab: &JsValue) -> Option<TabId> {
-    if !tab.is_object() {
-        return None;
+    let _ = text_fut.await;
+    if let Some(color_fut) = color_fut {
+        let _ = color_fut.await;
     }
-    js_sys::Reflect::get(tab, &JsValue::from_str("id"))
-        .ok()
-        .and_then(|v| v.as_f64())
-        .map(|n| n as TabId)
-}
-
-async fn query_active_tab_id() -> Result<TabId, JsValue> {
-    let query = js_sys::Object::new();
-    js_sys::Reflect::set(&query, &JsValue::from_str("active"), &JsValue::TRUE)?;
-    js_sys::Reflect::set(&query, &JsValue::from_str("currentWindow"), &JsValue::TRUE)?;
-    let tabs_val = JsFuture::from(chrome::tabs_query(&query)).await?;
-    let tabs: js_sys::Array = tabs_val.dyn_into()?;
-    if tabs.length() == 0 {
-        return Err(JsValue::from_str("no active tab"));
-    }
-    extract_tab_id(&tabs.get(0)).ok_or_else(|| JsValue::from_str("active tab has no id"))
 }
