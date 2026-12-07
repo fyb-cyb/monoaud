@@ -47,6 +47,12 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["chrome", "storage", "session"], js_name = set)]
     pub fn storage_session_set(items: &JsValue) -> js_sys::Promise;
 
+    #[wasm_bindgen(js_namespace = ["chrome", "storage", "local"], js_name = get)]
+    pub fn storage_local_get(keys: &JsValue) -> js_sys::Promise;
+
+    #[wasm_bindgen(js_namespace = ["chrome", "storage", "local"], js_name = set)]
+    pub fn storage_local_set(items: &JsValue) -> js_sys::Promise;
+
     #[wasm_bindgen(js_namespace = ["chrome", "storage", "sync"], js_name = get)]
     pub fn storage_sync_get(keys: &JsValue) -> js_sys::Promise;
 

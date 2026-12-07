@@ -8,8 +8,8 @@
 
 use std::{cell::RefCell, collections::HashMap};
 
-use wasm_bindgen::{prelude::*, JsCast};
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen::{closure::Closure, prelude::*, JsCast};
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 use crate::{
     chrome,
@@ -28,12 +28,14 @@ struct TabGraph {
     source: web_sys::MediaStreamAudioSourceNode,
     worklet: web_sys::AudioWorkletNode,
     gain: web_sys::GainNode,
+    onended_closures: Vec<(web_sys::MediaStreamTrack, Closure<dyn FnMut()>)>,
 }
 
 struct OffscreenState {
     ctx: web_sys::AudioContext,
     worklet_module: js_sys::WebAssembly::Module,
     tabs: HashMap<TabId, TabGraph>,
+    tab_generations: HashMap<TabId, u64>,
 }
 
 thread_local! {
@@ -58,13 +60,24 @@ pub async fn offscreen_start() -> Result<(), JsValue> {
     let wasm_url = chrome::runtime_get_url(WORKLET_WASM);
     let resp_val = JsFuture::from(window.fetch_with_str(&wasm_url)).await?;
     let resp: web_sys::Response = resp_val.dyn_into()?;
+    if !resp.ok() {
+        return Err(JsValue::from_str(&format!(
+            "failed to fetch worklet wasm: HTTP {}",
+            resp.status()
+        )));
+    }
     let buf = JsFuture::from(resp.array_buffer()?).await?;
     let bytes = js_sys::Uint8Array::new(&buf);
     let module_val = JsFuture::from(js_sys::WebAssembly::compile(&bytes)).await?;
     let worklet_module: js_sys::WebAssembly::Module = module_val.dyn_into()?;
 
     STATE.with(|cell| {
-        *cell.borrow_mut() = Some(OffscreenState { ctx, worklet_module, tabs: HashMap::new() });
+        *cell.borrow_mut() = Some(OffscreenState {
+            ctx,
+            worklet_module,
+            tabs: HashMap::new(),
+            tab_generations: HashMap::new(),
+        });
     });
 
     crate::log("offscreen ready");
@@ -128,11 +141,13 @@ fn settings_to_params_js(settings: &Settings) -> Result<JsValue, JsValue> {
 async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result<(), JsValue> {
     stop_tab(tab_id);
 
-    let (ctx, worklet_module) = STATE.with(|cell| {
-        let borrow = cell.borrow();
+    let (ctx, worklet_module, generation) = STATE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
         let state =
-            borrow.as_ref().ok_or_else(|| JsValue::from_str("offscreen not initialized"))?;
-        Ok::<_, JsValue>((state.ctx.clone(), state.worklet_module.clone()))
+            borrow.as_mut().ok_or_else(|| JsValue::from_str("offscreen not initialized"))?;
+        let entry = state.tab_generations.entry(tab_id).or_insert(0);
+        *entry = entry.wrapping_add(1);
+        Ok::<_, JsValue>((state.ctx.clone(), state.worklet_module.clone(), *entry))
     })?;
 
     if ctx.state() == web_sys::AudioContextState::Suspended {
@@ -164,7 +179,80 @@ async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result
         JsFuture::from(media_devices.get_user_media_with_constraints(&constraints)?).await?;
     let stream: web_sys::MediaStream = stream_val.dyn_into()?;
 
-    let source = ctx.create_media_stream_source(&stream)?;
+    let still_current = STATE.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .is_some_and(|state| state.tab_generations.get(&tab_id) == Some(&generation))
+    });
+    if !still_current {
+        stop_stream_tracks(&stream);
+        return Err(JsValue::from_str("tab capture superseded"));
+    }
+
+    let (source, worklet, gain) = match build_tab_graph(&ctx, &worklet_module, &stream, &settings) {
+        Ok(nodes) => nodes,
+        Err(err) => {
+            stop_stream_tracks(&stream);
+            return Err(err);
+        }
+    };
+
+    let mut onended_closures = Vec::new();
+    let tracks = stream.get_tracks();
+    for i in 0..tracks.length() {
+        if let Ok(track) = tracks.get(i).dyn_into::<web_sys::MediaStreamTrack>() {
+            let cb = Closure::<dyn FnMut()>::new(move || {
+                spawn_local(async move {
+                    let is_current_active = STATE.with(|cell| {
+                        cell.borrow().as_ref().is_some_and(|state| {
+                            state.tab_generations.get(&tab_id) == Some(&generation)
+                                && state.tabs.contains_key(&tab_id)
+                        })
+                    });
+                    if !is_current_active {
+                        return;
+                    }
+                    stop_tab(tab_id);
+                    if let Ok(msg) =
+                        envelope_to_js(target::BACKGROUND, OffscreenEvent::Stopped { tab_id })
+                    {
+                        let _ = JsFuture::from(chrome::runtime_send_message(&msg)).await;
+                    }
+                });
+            });
+            track.set_onended(Some(cb.as_ref().unchecked_ref()));
+            onended_closures.push((track, cb));
+        }
+    }
+
+    let replaced = STATE.with(|cell| {
+        if let Some(state) = cell.borrow_mut().as_mut() {
+            Ok(state
+                .tabs
+                .insert(tab_id, TabGraph { stream, source, worklet, gain, onended_closures }))
+        } else {
+            Err(TabGraph { stream, source, worklet, gain, onended_closures })
+        }
+    });
+    match replaced {
+        Ok(Some(old)) => teardown_tab_graph(old),
+        Ok(None) => {}
+        Err(orphaned) => teardown_tab_graph(orphaned),
+    }
+
+    Ok(())
+}
+
+fn build_tab_graph(
+    ctx: &web_sys::AudioContext,
+    worklet_module: &js_sys::WebAssembly::Module,
+    stream: &web_sys::MediaStream,
+    settings: &Settings,
+) -> Result<
+    (web_sys::MediaStreamAudioSourceNode, web_sys::AudioWorkletNode, web_sys::GainNode),
+    JsValue,
+> {
+    let source = ctx.create_media_stream_source(stream)?;
 
     let node_opts = web_sys::AudioWorkletNodeOptions::new();
     node_opts.set_number_of_inputs(1);
@@ -173,15 +261,15 @@ async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result
     node_opts.set_output_channel_count(&output_counts);
 
     let proc_opts = js_sys::Object::new();
-    js_sys::Reflect::set(&proc_opts, &JsValue::from_str("module"), &worklet_module)?;
+    js_sys::Reflect::set(&proc_opts, &JsValue::from_str("module"), worklet_module)?;
     js_sys::Reflect::set(
         &proc_opts,
         &JsValue::from_str("settings"),
-        &settings_to_params_js(&settings)?,
+        &settings_to_params_js(settings)?,
     )?;
     node_opts.set_processor_options(Some(&proc_opts));
 
-    let worklet = web_sys::AudioWorkletNode::new_with_options(&ctx, PROCESSOR_NAME, &node_opts)?;
+    let worklet = web_sys::AudioWorkletNode::new_with_options(ctx, PROCESSOR_NAME, &node_opts)?;
     let gain = ctx.create_gain()?;
     gain.gain().set_value(1.0);
 
@@ -189,29 +277,39 @@ async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result
     worklet.connect_with_audio_node(&gain)?;
     gain.connect_with_audio_node(&ctx.destination())?;
 
-    STATE.with(|cell| {
-        if let Some(state) = cell.borrow_mut().as_mut() {
-            state.tabs.insert(tab_id, TabGraph { stream, source, worklet, gain });
-        }
-    });
+    Ok((source, worklet, gain))
+}
 
-    Ok(())
+fn stop_stream_tracks(stream: &web_sys::MediaStream) {
+    let tracks = stream.get_tracks();
+    for i in 0..tracks.length() {
+        if let Ok(track) = tracks.get(i).dyn_into::<web_sys::MediaStreamTrack>() {
+            track.stop();
+        }
+    }
+}
+
+fn teardown_tab_graph(graph: TabGraph) {
+    for (track, _cb) in graph.onended_closures {
+        track.set_onended(None);
+    }
+    let _ = graph.source.disconnect();
+    let _ = graph.worklet.disconnect();
+    let _ = graph.gain.disconnect();
+    stop_stream_tracks(&graph.stream);
 }
 
 fn stop_tab(tab_id: TabId) {
-    let graph =
-        STATE.with(|cell| cell.borrow_mut().as_mut().and_then(|state| state.tabs.remove(&tab_id)));
+    let graph = STATE.with(|cell| {
+        cell.borrow_mut().as_mut().and_then(|state| {
+            let entry = state.tab_generations.entry(tab_id).or_insert(0);
+            *entry = entry.wrapping_add(1);
+            state.tabs.remove(&tab_id)
+        })
+    });
 
     if let Some(graph) = graph {
-        let _ = graph.source.disconnect();
-        let _ = graph.worklet.disconnect();
-        let _ = graph.gain.disconnect();
-        let tracks = graph.stream.get_tracks();
-        for i in 0..tracks.length() {
-            if let Ok(track) = tracks.get(i).dyn_into::<web_sys::MediaStreamTrack>() {
-                track.stop();
-            }
-        }
+        teardown_tab_graph(graph);
     }
 }
 

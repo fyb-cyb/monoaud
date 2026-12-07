@@ -4,7 +4,7 @@ import init, { popup_start } from "../pkg/mono_ext.js";
 init()
   .then(() => popup_start())
   .catch((err) => {
-    const el = document.getElementById("error");
-    el.textContent = String(err);
-    el.hidden = false;
+    const textEl = document.getElementById("error-text") || document.getElementById("error");
+    textEl.textContent = String(err);
+    document.getElementById("error").hidden = false;
   });

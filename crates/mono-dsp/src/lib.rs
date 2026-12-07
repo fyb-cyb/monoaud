@@ -35,7 +35,8 @@ pub fn soft_clip(x: f32) -> f32 {
 
 #[inline]
 fn finalize(sample: f32, params: &Params) -> f32 {
-    let scaled = sample * params.gain.max(0.0);
+    let gain = if params.gain.is_finite() { params.gain.max(0.0) } else { 1.0 };
+    let scaled = sample * gain;
     if params.soft_clip {
         soft_clip(scaled)
     } else {
@@ -45,7 +46,7 @@ fn finalize(sample: f32, params: &Params) -> f32 {
 
 #[inline]
 fn mix_stereo_sample(l: f32, r: f32, params: &Params) -> f32 {
-    let b = params.balance.clamp(0.0, 1.0);
+    let b = if params.balance.is_finite() { params.balance.clamp(0.0, 1.0) } else { 0.5 };
     let wl = 2.0 * (1.0 - b);
     let wr = 2.0 * b;
     let mixed = match params.mode {
@@ -306,5 +307,40 @@ mod tests {
         assert_close(out_short[1], 0.6, 1e-6);
         assert_eq!(out_short[2], 9.0);
         assert_eq!(out_short[3], 9.0);
+    }
+
+    #[test]
+    fn non_finite_params_do_not_poison_output() {
+        let mut l = [0.8_f32, -0.4];
+        let mut r = [0.2_f32, 0.6];
+        let p_nan_bal = Params { balance: f32::NAN, ..Params::default() };
+        downmix_stereo(&mut l, &mut r, &p_nan_bal);
+        assert!(l.iter().all(|v| v.is_finite()));
+        assert_close(l[0], 0.5, 1e-6);
+        assert_close(l[1], 0.1, 1e-6);
+        assert_eq!(l, r);
+
+        let mut l = [0.8_f32, -0.4];
+        let mut r = [0.2_f32, 0.6];
+        let p_inf_bal = Params { balance: f32::INFINITY, ..Params::default() };
+        downmix_stereo(&mut l, &mut r, &p_inf_bal);
+        assert!(l.iter().all(|v| v.is_finite()));
+        assert_close(l[0], 0.5, 1e-6);
+        assert_close(l[1], 0.1, 1e-6);
+        assert_eq!(l, r);
+
+        let mut buf_nan = [0.5_f32, -0.25];
+        let p_nan_gain = Params { gain: f32::NAN, ..Params::default() };
+        process_mono(&mut buf_nan, &p_nan_gain);
+        assert!(buf_nan.iter().all(|v| v.is_finite()));
+        assert_close(buf_nan[0], 0.5, 1e-6);
+        assert_close(buf_nan[1], -0.25, 1e-6);
+
+        let mut buf_inf = [0.5_f32, -0.25];
+        let p_inf_gain = Params { gain: f32::INFINITY, ..Params::default() };
+        process_mono(&mut buf_inf, &p_inf_gain);
+        assert!(buf_inf.iter().all(|v| v.is_finite()));
+        assert_close(buf_inf[0], 0.5, 1e-6);
+        assert_close(buf_inf[1], -0.25, 1e-6);
     }
 }

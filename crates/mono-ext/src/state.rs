@@ -2,7 +2,8 @@
 //!
 //! - Active tabs: `chrome.storage.session` (survives service worker sleep,
 //!   cleared on browser restart).
-//! - User settings: `chrome.storage.sync`.
+//! - User settings: `chrome.storage.local` (immediate, no write-rate quota)
+//!   with `chrome.storage.sync` fallback/commit.
 
 use wasm_bindgen::JsValue;
 use wasm_bindgen_futures::JsFuture;
@@ -40,26 +41,38 @@ pub async fn save_active_tabs(tabs: &[TabId]) {
     }
 }
 
-pub async fn load_settings() -> Settings {
-    let key = JsValue::from_str(KEY_SETTINGS);
-    let Ok(res) = JsFuture::from(chrome::storage_sync_get(&key)).await else {
-        return Settings::default();
-    };
-    let Ok(val) = js_sys::Reflect::get(&res, &key) else {
-        return Settings::default();
-    };
+fn decode_settings_from_storage(res: JsValue, key: &JsValue) -> Option<Settings> {
+    let val = js_sys::Reflect::get(&res, key).ok()?;
     if val.is_undefined() || val.is_null() {
-        return Settings::default();
+        return None;
     }
-    from_js::<Settings>(val).map(Settings::sanitized).unwrap_or_default()
+    from_js::<Settings>(val).ok().map(Settings::sanitized)
 }
 
-pub async fn save_settings(settings: &Settings) {
+pub async fn load_settings() -> Settings {
+    let key = JsValue::from_str(KEY_SETTINGS);
+    if let Ok(res) = JsFuture::from(chrome::storage_local_get(&key)).await {
+        if let Some(settings) = decode_settings_from_storage(res, &key) {
+            return settings;
+        }
+    }
+    if let Ok(res) = JsFuture::from(chrome::storage_sync_get(&key)).await {
+        if let Some(settings) = decode_settings_from_storage(res, &key) {
+            return settings;
+        }
+    }
+    Settings::default()
+}
+
+pub async fn save_settings(settings: &Settings, persist_sync: bool) {
     let Ok(val) = to_js(settings) else {
         return;
     };
     let obj = js_sys::Object::new();
     if js_sys::Reflect::set(&obj, &JsValue::from_str(KEY_SETTINGS), &val).is_ok() {
-        let _ = JsFuture::from(chrome::storage_sync_set(&obj)).await;
+        let _ = JsFuture::from(chrome::storage_local_set(&obj)).await;
+        if persist_sync {
+            let _ = JsFuture::from(chrome::storage_sync_set(&obj)).await;
+        }
     }
 }

@@ -8,50 +8,254 @@
   <body>
     <header>
       <div class="brand">
-        <img class="logo" src="../icons/icon-48.png" alt="" width="24" height="24" />
+        <img class="logo" src="../icons/icon-48.png" alt="" width="28" height="28" />
         <h1>MonoAud</h1>
       </div>
-      <span id="status" class="pill" data-i18n="statusOff">Off</span>
+      <div class="header-actions">
+        <div
+          id="theme-group"
+          class="theme-switcher"
+          role="radiogroup"
+          data-i18n-aria-label="themeLabel"
+          aria-label="Theme"
+        >
+          <button
+            type="button"
+            class="theme-btn"
+            role="radio"
+            data-theme-mode="auto"
+            aria-checked="true"
+            tabindex="0"
+            data-i18n-title="themeAuto"
+            title="Auto (browser)"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2.5" width="12" height="8.5" rx="1.5" />
+              <path d="M5.5 13.5h5M8 11v2.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="theme-btn"
+            role="radio"
+            data-theme-mode="light"
+            aria-checked="false"
+            tabindex="-1"
+            data-i18n-title="themeLight"
+            title="Light mode"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.75" />
+              <path d="M8 1.75v1.5M8 12.75v1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M1.75 8h1.5M12.75 8h1.5M3.58 12.42l1.06-1.06M11.36 4.64l1.06-1.06" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="theme-btn"
+            role="radio"
+            data-theme-mode="dark"
+            aria-checked="false"
+            tabindex="-1"
+            data-i18n-title="themeDark"
+            title="Dark mode"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.2 9.8A5.4 5.4 0 0 1 6.2 2.8a5.5 5.5 0 1 0 7 7Z" />
+            </svg>
+          </button>
+        </div>
+        <span
+          id="status"
+          class="pill"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-i18n="statusOff"
+        >
+          Off
+        </span>
+      </div>
     </header>
 
-    <button id="toggle" type="button" data-i18n="toggle">Toggle mono</button>
-
-    <section id="settings">
-      <label class="field">
-        <span class="label-row">
-          <span data-i18n="mode">Mode</span>
+    <main>
+      <button id="toggle" type="button" class="toggle-card" aria-pressed="false">
+        <span class="toggle-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h2l2.5-6 3 12 3-9 2.5 5 2-2h5" />
+          </svg>
         </span>
-        <select id="mode">
-          <option value="average" data-i18n="modeAverage">Average</option>
-          <option value="equal_power" data-i18n="modeEqualPower">Equal power</option>
-          <option value="left_only" data-i18n="modeLeft">Left only</option>
-          <option value="right_only" data-i18n="modeRight">Right only</option>
-        </select>
-      </label>
-
-      <label class="field">
-        <span class="label-row">
-          <span data-i18n="balance">Balance</span>
-          <span id="balance-value" class="value">50 / 50</span>
+        <span class="toggle-copy">
+          <span id="toggle-title" class="toggle-title" data-i18n="toggleEnable">Enable mono</span>
+          <span id="toggle-hint" class="toggle-hint" data-i18n="toggleEnableHint">Mix this tab's audio to mono</span>
         </span>
-        <input id="balance" type="range" min="0" max="1" step="0.01" value="0.5" />
-      </label>
-
-      <label class="field">
-        <span class="label-row">
-          <span data-i18n="gain">Volume</span>
-          <span id="gain-value" class="value">100%</span>
+        <span class="toggle-indicator" aria-hidden="true">
+          <span class="toggle-knob"></span>
         </span>
-        <input id="gain" type="range" min="0" max="2" step="0.01" value="1" />
-      </label>
+      </button>
 
-      <label class="checkbox-row">
-        <input id="soft-clip" type="checkbox" />
-        <span data-i18n="softClip">Soft limiter</span>
-      </label>
-    </section>
+      <div id="error" class="error-banner" role="alert" hidden>
+        <svg class="error-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="8" x2="12" y2="12" />
+          <line x1="12" y1="16" x2="12.01" y2="16" />
+        </svg>
+        <span id="error-text"></span>
+      </div>
 
-    <p id="error" hidden></p>
+      <section id="settings" class="card" aria-labelledby="settings-heading">
+        <div class="section-header">
+          <h2 id="settings-heading" data-i18n="settingsHeading">Audio controls</h2>
+          <button id="reset-settings" type="button" class="reset-btn" data-i18n="reset" hidden>
+            Reset
+          </button>
+        </div>
+
+        <div class="field">
+          <span id="mode-label" class="field-label" data-i18n="mode">Mode</span>
+          <div id="mode-group" class="mode-grid" role="radiogroup" aria-labelledby="mode-label">
+            <button
+              type="button"
+              class="mode-btn"
+              role="radio"
+              data-mode="average"
+              aria-checked="true"
+              tabindex="0"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 5.5h5.5L9.5 8M2 10.5h5.5L9.5 8m0 0H14" />
+              </svg>
+              <span data-i18n="modeAverage">Average</span>
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              role="radio"
+              data-mode="equal_power"
+              aria-checked="false"
+              tabindex="-1"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="5" />
+                <path d="M5.5 8h5M8 5.5v5" />
+              </svg>
+              <span data-i18n="modeEqualPower">Equal power</span>
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              role="radio"
+              data-mode="left_only"
+              aria-checked="false"
+              tabindex="-1"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.5" y="3" width="4.5" height="10" rx="1.5" fill="currentColor" fill-opacity="0.25" />
+                <rect x="9" y="3" width="4.5" height="10" rx="1.5" opacity="0.4" />
+              </svg>
+              <span data-i18n="modeLeft">Left only</span>
+            </button>
+            <button
+              type="button"
+              class="mode-btn"
+              role="radio"
+              data-mode="right_only"
+              aria-checked="false"
+              tabindex="-1"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.5" y="3" width="4.5" height="10" rx="1.5" opacity="0.4" />
+                <rect x="9" y="3" width="4.5" height="10" rx="1.5" fill="currentColor" fill-opacity="0.25" />
+              </svg>
+              <span data-i18n="modeRight">Right only</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field slider-field">
+          <div class="label-row">
+            <label for="balance" data-i18n="balance">Balance</label>
+            <button
+              id="balance-value"
+              type="button"
+              class="value-chip"
+              data-i18n-title="resetBalanceTitle"
+              title="Reset balance to center"
+            >
+              50 / 50
+            </button>
+          </div>
+          <div class="range-wrap balance-wrap">
+            <span class="center-mark" aria-hidden="true"></span>
+            <input
+              id="balance"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="0.5"
+              aria-valuetext="50 / 50"
+            />
+          </div>
+          <div class="scale-labels" aria-hidden="true">
+            <span>L</span>
+            <span>C</span>
+            <span>R</span>
+          </div>
+        </div>
+
+        <div id="gain-field" class="field slider-field">
+          <div class="label-row">
+            <label for="gain" data-i18n="gain">Volume</label>
+            <button
+              id="gain-value"
+              type="button"
+              class="value-chip"
+              data-i18n-title="resetGainTitle"
+              title="Reset volume to 100%"
+            >
+              100%
+            </button>
+          </div>
+          <div class="range-wrap gain-wrap">
+            <span class="center-mark" aria-hidden="true"></span>
+            <input
+              id="gain"
+              type="range"
+              min="0"
+              max="2"
+              step="0.01"
+              value="1"
+              aria-valuetext="100%"
+            />
+          </div>
+          <div class="scale-labels" aria-hidden="true">
+            <span>0%</span>
+            <span>100%</span>
+            <span>200%</span>
+          </div>
+        </div>
+
+        <label class="switch-row" for="soft-clip">
+          <span class="switch-copy">
+            <span class="switch-title" data-i18n="softClip">Soft limiter</span>
+            <span class="switch-hint" data-i18n="softClipHint">Prevents distortion when boosted</span>
+          </span>
+          <span class="switch-control">
+            <input id="soft-clip" type="checkbox" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+      </section>
+    </main>
+
+    <footer>
+      <span class="shortcut-label" data-i18n="shortcutLabel">Shortcut</span>
+      <span class="kbd-group" aria-label="Alt Shift M">
+        <kbd>Alt</kbd>
+        <kbd>Shift</kbd>
+        <kbd>M</kbd>
+      </span>
+    </footer>
 
     <script type="module" src="popup.js"></script>
   </body>

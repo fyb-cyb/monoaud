@@ -14,13 +14,20 @@ use crate::{
     chrome,
     messages::{
         envelope_to_js, from_js, js_err_to_string, target, to_js, BackgroundMessage,
-        OffscreenCommand, OffscreenEvent, PopupRequest, PopupResponse, TabId,
+        OffscreenCommand, OffscreenEvent, PopupRequest, PopupResponse, Settings, TabId,
     },
     state,
 };
 
+struct PendingReady {
+    promise: js_sys::Promise,
+    resolve: js_sys::Function,
+    reject: js_sys::Function,
+}
+
 thread_local! {
-    static READY_RESOLVER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
+    static PENDING_READY: RefCell<Option<PendingReady>> = const { RefCell::new(None) };
+    static CURRENT_SETTINGS: RefCell<Option<Settings>> = const { RefCell::new(None) };
 }
 
 /// Called once by `background.js` after wasm init.
@@ -45,11 +52,27 @@ pub async fn background_on_message(message: JsValue, _sender: JsValue) -> Result
     }
 }
 
+async fn load_settings_cached() -> Settings {
+    if let Some(cached) = CURRENT_SETTINGS.with(|cell| *cell.borrow()) {
+        return cached;
+    }
+    let loaded = state::load_settings().await;
+    CURRENT_SETTINGS.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        if let Some(newer) = *borrow {
+            newer
+        } else {
+            *borrow = Some(loaded);
+            loaded
+        }
+    })
+}
+
 async fn handle_popup_request(req: PopupRequest) -> Result<JsValue, JsValue> {
     match req {
         PopupRequest::GetStatus { tab_id } => {
-            let active_tabs = state::load_active_tabs().await;
-            let settings = state::load_settings().await;
+            let active_tabs = load_reconciled_active_tabs().await;
+            let settings = load_settings_cached().await;
             to_js(&PopupResponse::Status {
                 tab_id,
                 active: active_tabs.contains(&tab_id),
@@ -58,17 +81,23 @@ async fn handle_popup_request(req: PopupRequest) -> Result<JsValue, JsValue> {
         }
         PopupRequest::Toggle { tab_id } => match toggle_tab(tab_id).await {
             Ok(active) => {
-                let settings = state::load_settings().await;
+                let settings = load_settings_cached().await;
                 to_js(&PopupResponse::Status { tab_id, active, settings })
             }
             Err(err) => to_js(&PopupResponse::Error { message: js_err_to_string(err) }),
         },
-        PopupRequest::UpdateSettings { settings } => {
+        PopupRequest::UpdateSettings { settings, persist_sync } => {
             let settings = settings.sanitized();
-            state::save_settings(&settings).await;
+            CURRENT_SETTINGS.with(|cell| {
+                *cell.borrow_mut() = Some(settings);
+            });
             if has_offscreen_document().await.unwrap_or(false) {
-                let _ = send_to_offscreen(OffscreenCommand::UpdateSettings { settings }).await;
+                let latest = CURRENT_SETTINGS.with(|cell| cell.borrow().unwrap_or(settings));
+                let _ =
+                    send_to_offscreen(OffscreenCommand::UpdateSettings { settings: latest }).await;
             }
+            let latest = CURRENT_SETTINGS.with(|cell| cell.borrow().unwrap_or(settings));
+            state::save_settings(&latest, persist_sync).await;
             Ok(JsValue::UNDEFINED)
         }
     }
@@ -77,24 +106,37 @@ async fn handle_popup_request(req: PopupRequest) -> Result<JsValue, JsValue> {
 async fn handle_offscreen_event(ev: OffscreenEvent) {
     match ev {
         OffscreenEvent::Ready => {
-            let resolver = READY_RESOLVER.with(|cell| cell.borrow_mut().take());
-            if let Some(resolve) = resolver {
-                let _ = resolve.call0(&JsValue::UNDEFINED);
+            let pending = PENDING_READY.with(|cell| cell.borrow_mut().take());
+            if let Some(pending) = pending {
+                let _ = pending.resolve.call0(&JsValue::UNDEFINED);
             }
+        }
+        OffscreenEvent::InitFailed { message } => {
+            crate::log(&format!("offscreen init failed: {message}"));
+            let pending = PENDING_READY.with(|cell| cell.borrow_mut().take());
+            if let Some(pending) = pending {
+                let _ = pending.reject.call1(&JsValue::UNDEFINED, &JsValue::from_str(&message));
+            }
+            close_offscreen_if_open().await;
         }
         OffscreenEvent::Failed { tab_id, message } => {
             crate::log(&format!("offscreen failed for tab {tab_id}: {message}"));
-            let mut active_tabs = state::load_active_tabs().await;
-            if active_tabs.contains(&tab_id) {
-                active_tabs.retain(|&id| id != tab_id);
-                state::save_active_tabs(&active_tabs).await;
-            }
+            let (_, active_tabs) = remove_active_tab(tab_id).await;
             set_badge(tab_id, false).await;
             if active_tabs.is_empty() {
                 close_offscreen_if_open().await;
             }
         }
-        OffscreenEvent::Started { .. } | OffscreenEvent::Stopped { .. } => {}
+        OffscreenEvent::Stopped { tab_id } => {
+            let (was_present, active_tabs) = remove_active_tab(tab_id).await;
+            if was_present {
+                set_badge(tab_id, false).await;
+            }
+            if active_tabs.is_empty() {
+                close_offscreen_if_open().await;
+            }
+        }
+        OffscreenEvent::Started { .. } => {}
     }
 }
 
@@ -117,39 +159,100 @@ pub async fn background_on_command(command: String, tab: JsValue) -> Result<(), 
 /// `chrome.tabs.onRemoved` forwarder.
 #[wasm_bindgen]
 pub async fn background_on_tab_removed(tab_id: TabId) -> Result<(), JsValue> {
-    let mut active_tabs = state::load_active_tabs().await;
+    let active_tabs = state::load_active_tabs().await;
     if !active_tabs.contains(&tab_id) {
         return Ok(());
     }
     if has_offscreen_document().await.unwrap_or(false) {
         let _ = send_to_offscreen(OffscreenCommand::Stop { tab_id }).await;
     }
-    active_tabs.retain(|&id| id != tab_id);
-    state::save_active_tabs(&active_tabs).await;
-    if active_tabs.is_empty() {
+    let (_, remaining) = remove_active_tab(tab_id).await;
+    if remaining.is_empty() {
         close_offscreen_if_open().await;
     }
     Ok(())
 }
 
+/// `chrome.storage.onChanged` forwarder for cross-device `storage.sync` updates.
+#[wasm_bindgen]
+pub async fn background_on_storage_changed(new_value: JsValue) -> Result<(), JsValue> {
+    if new_value.is_undefined() || new_value.is_null() {
+        return Ok(());
+    }
+    let Ok(incoming) = from_js::<Settings>(new_value).map(Settings::sanitized) else {
+        return Ok(());
+    };
+    let already_current = CURRENT_SETTINGS.with(|cell| *cell.borrow() == Some(incoming));
+    if already_current {
+        return Ok(());
+    }
+    CURRENT_SETTINGS.with(|cell| {
+        *cell.borrow_mut() = Some(incoming);
+    });
+    state::save_settings(&incoming, false).await;
+    if has_offscreen_document().await.unwrap_or(false) {
+        let latest = CURRENT_SETTINGS.with(|cell| cell.borrow().unwrap_or(incoming));
+        let _ = send_to_offscreen(OffscreenCommand::UpdateSettings { settings: latest }).await;
+    }
+    Ok(())
+}
+
+async fn load_reconciled_active_tabs() -> Vec<TabId> {
+    let active_tabs = state::load_active_tabs().await;
+    if active_tabs.is_empty() {
+        return active_tabs;
+    }
+    let has_pending = PENDING_READY.with(|cell| cell.borrow().is_some());
+    if has_pending {
+        return active_tabs;
+    }
+    if matches!(has_offscreen_document().await, Ok(false)) {
+        let still_no_pending = PENDING_READY.with(|cell| cell.borrow().is_none());
+        if still_no_pending {
+            state::save_active_tabs(&[]).await;
+            for tab_id in active_tabs {
+                set_badge(tab_id, false).await;
+            }
+            return Vec::new();
+        }
+    }
+    active_tabs
+}
+
+async fn add_active_tab(tab_id: TabId) -> Vec<TabId> {
+    let mut active_tabs = state::load_active_tabs().await;
+    if !active_tabs.contains(&tab_id) {
+        active_tabs.push(tab_id);
+        state::save_active_tabs(&active_tabs).await;
+    }
+    active_tabs
+}
+
+async fn remove_active_tab(tab_id: TabId) -> (bool, Vec<TabId>) {
+    let mut active_tabs = state::load_active_tabs().await;
+    let was_present = active_tabs.contains(&tab_id);
+    if was_present {
+        active_tabs.retain(|&id| id != tab_id);
+        state::save_active_tabs(&active_tabs).await;
+    }
+    (was_present, active_tabs)
+}
+
 /// Start or stop mono for a tab.
 async fn toggle_tab(tab_id: TabId) -> Result<bool, JsValue> {
-    let mut active_tabs = state::load_active_tabs().await;
+    let active_tabs = load_reconciled_active_tabs().await;
 
     if active_tabs.contains(&tab_id) {
         if has_offscreen_document().await.unwrap_or(false) {
             let _ = send_to_offscreen(OffscreenCommand::Stop { tab_id }).await;
         }
-        active_tabs.retain(|&id| id != tab_id);
-        state::save_active_tabs(&active_tabs).await;
+        let (_, remaining) = remove_active_tab(tab_id).await;
         set_badge(tab_id, false).await;
-        if active_tabs.is_empty() {
+        if remaining.is_empty() {
             close_offscreen_if_open().await;
         }
         return Ok(false);
     }
-
-    ensure_offscreen_document().await?;
 
     let capture_opts = js_sys::Object::new();
     js_sys::Reflect::set(
@@ -162,19 +265,41 @@ async fn toggle_tab(tab_id: TabId) -> Result<bool, JsValue> {
         .as_string()
         .ok_or_else(|| JsValue::from_str("failed to obtain tab media stream id"))?;
 
-    let settings = state::load_settings().await;
-    let resp = send_to_offscreen(OffscreenCommand::Start { tab_id, stream_id, settings }).await?;
-    if !resp.is_undefined() && !resp.is_null() {
-        if let Ok(OffscreenEvent::Failed { message, .. }) = from_js::<OffscreenEvent>(resp) {
-            if active_tabs.is_empty() {
+    ensure_offscreen_document().await?;
+
+    let settings = load_settings_cached().await;
+    let resp =
+        match send_to_offscreen(OffscreenCommand::Start { tab_id, stream_id, settings }).await {
+            Ok(resp) => resp,
+            Err(err) => {
+                if state::load_active_tabs().await.is_empty() {
+                    close_offscreen_if_open().await;
+                }
+                return Err(err);
+            }
+        };
+
+    match from_js::<OffscreenEvent>(resp) {
+        Ok(OffscreenEvent::Started { tab_id: started_id }) if started_id == tab_id => {}
+        Ok(OffscreenEvent::Failed { message, .. }) => {
+            if state::load_active_tabs().await.is_empty() {
                 close_offscreen_if_open().await;
             }
             return Err(JsValue::from_str(&message));
         }
+        _ => {
+            if state::load_active_tabs().await.is_empty() {
+                close_offscreen_if_open().await;
+            }
+            return Err(JsValue::from_str("unexpected response from offscreen document"));
+        }
     }
 
-    active_tabs.push(tab_id);
-    state::save_active_tabs(&active_tabs).await;
+    let latest = load_settings_cached().await;
+    if latest != settings {
+        let _ = send_to_offscreen(OffscreenCommand::UpdateSettings { settings: latest }).await;
+    }
+    add_active_tab(tab_id).await;
     set_badge(tab_id, true).await;
     Ok(true)
 }
@@ -196,17 +321,41 @@ async fn has_offscreen_document() -> Result<bool, JsValue> {
 /// Create the offscreen document if it does not exist yet, then wait for
 /// its `OffscreenEvent::Ready`.
 async fn ensure_offscreen_document() -> Result<(), JsValue> {
+    if let Some(promise) =
+        PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
+    {
+        let _ = JsFuture::from(promise).await?;
+        return Ok(());
+    }
+
     if has_offscreen_document().await? {
+        if let Some(promise) =
+            PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
+        {
+            let _ = JsFuture::from(promise).await?;
+        }
+        return Ok(());
+    }
+
+    if let Some(promise) =
+        PENDING_READY.with(|cell| cell.borrow().as_ref().map(|p| p.promise.clone()))
+    {
+        let _ = JsFuture::from(promise).await?;
         return Ok(());
     }
 
     let mut resolve_fn: Option<js_sys::Function> = None;
-    let ready_promise = js_sys::Promise::new(&mut |resolve, _reject| {
+    let mut reject_fn: Option<js_sys::Function> = None;
+    let ready_promise = js_sys::Promise::new(&mut |resolve, reject| {
         resolve_fn = Some(resolve);
+        reject_fn = Some(reject);
     });
-    READY_RESOLVER.with(|cell| {
-        *cell.borrow_mut() = resolve_fn;
-    });
+    if let (Some(resolve), Some(reject)) = (resolve_fn, reject_fn) {
+        PENDING_READY.with(|cell| {
+            *cell.borrow_mut() =
+                Some(PendingReady { promise: ready_promise.clone(), resolve, reject });
+        });
+    }
 
     let params = js_sys::Object::new();
     js_sys::Reflect::set(&params, &JsValue::from_str("url"), &JsValue::from_str("offscreen.html"))?;
@@ -219,9 +368,10 @@ async fn ensure_offscreen_document() -> Result<(), JsValue> {
     )?;
 
     if let Err(err) = JsFuture::from(chrome::offscreen_create_document(&params)).await {
-        READY_RESOLVER.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
+        let pending = PENDING_READY.with(|cell| cell.borrow_mut().take());
+        if let Some(pending) = pending {
+            let _ = pending.reject.call1(&JsValue::UNDEFINED, &err);
+        }
         return Err(err);
     }
 
@@ -230,6 +380,12 @@ async fn ensure_offscreen_document() -> Result<(), JsValue> {
 }
 
 async fn close_offscreen_if_open() {
+    let pending = PENDING_READY.with(|cell| cell.borrow_mut().take());
+    if let Some(pending) = pending {
+        let _ = pending
+            .reject
+            .call1(&JsValue::UNDEFINED, &JsValue::from_str("offscreen document closed"));
+    }
     if has_offscreen_document().await.unwrap_or(false) {
         let _ = JsFuture::from(chrome::offscreen_close_document()).await;
     }
@@ -259,7 +415,7 @@ async fn set_badge(tab_id: TabId, active: bool) {
         let _ = js_sys::Reflect::set(
             &color_details,
             &JsValue::from_str("color"),
-            &JsValue::from_str("#4f46e5"),
+            &JsValue::from_str("#0e7490"),
         );
         let _ = JsFuture::from(chrome::action_set_badge_background_color(&color_details)).await;
     }

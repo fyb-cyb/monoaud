@@ -49,17 +49,53 @@ impl MonoMode {
     }
 }
 
+/// Popup UI theme preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+impl ThemeMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemeMode::Auto => "auto",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "light" => ThemeMode::Light,
+            "dark" => ThemeMode::Dark,
+            _ => ThemeMode::Auto,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
     pub mode: MonoMode,
     pub balance: f32,
     pub gain: f32,
     pub soft_clip: bool,
+    #[serde(default)]
+    pub theme: ThemeMode,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mode: MonoMode::Average, balance: 0.5, gain: 1.0, soft_clip: false }
+        Self {
+            mode: MonoMode::Average,
+            balance: 0.5,
+            gain: 1.0,
+            soft_clip: false,
+            theme: ThemeMode::Auto,
+        }
     }
 }
 
@@ -71,17 +107,30 @@ impl Settings {
             balance: if self.balance.is_finite() { self.balance.clamp(0.0, 1.0) } else { 0.5 },
             gain: if self.gain.is_finite() { self.gain.clamp(0.0, 2.0) } else { 1.0 },
             soft_clip: self.soft_clip,
+            theme: self.theme,
         }
     }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Popup -> service worker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PopupRequest {
-    GetStatus { tab_id: TabId },
-    Toggle { tab_id: TabId },
-    UpdateSettings { settings: Settings },
+    GetStatus {
+        tab_id: TabId,
+    },
+    Toggle {
+        tab_id: TabId,
+    },
+    UpdateSettings {
+        settings: Settings,
+        #[serde(default = "default_true")]
+        persist_sync: bool,
+    },
 }
 
 /// Service worker -> popup.
@@ -106,6 +155,7 @@ pub enum OffscreenCommand {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OffscreenEvent {
     Ready,
+    InitFailed { message: String },
     Started { tab_id: TabId },
     Stopped { tab_id: TabId },
     Failed { tab_id: TabId, message: String },
@@ -216,6 +266,7 @@ mod tests {
                 balance: 0.25,
                 gain: 1.4,
                 soft_clip: true,
+                theme: ThemeMode::Dark,
             },
         };
         let json = serde_json::to_string(&cmd).unwrap();
@@ -235,17 +286,85 @@ mod tests {
             balance: f32::NAN,
             gain: f32::INFINITY,
             soft_clip: true,
+            theme: ThemeMode::Light,
         }
         .sanitized();
         assert_eq!(dirty.balance, 0.5);
         assert_eq!(dirty.gain, 1.0);
         assert_eq!(dirty.mode, MonoMode::EqualPower);
         assert!(dirty.soft_clip);
+        assert_eq!(dirty.theme, ThemeMode::Light);
 
-        let clamped =
-            Settings { mode: MonoMode::LeftOnly, balance: -1.5, gain: 99.0, soft_clip: false }
-                .sanitized();
+        let clamped = Settings {
+            mode: MonoMode::LeftOnly,
+            balance: -1.5,
+            gain: 99.0,
+            soft_clip: false,
+            theme: ThemeMode::Auto,
+        }
+        .sanitized();
         assert_eq!(clamped.balance, 0.0);
         assert_eq!(clamped.gain, 2.0);
+    }
+
+    #[test]
+    fn theme_mode_string_round_trip() {
+        for theme in [ThemeMode::Auto, ThemeMode::Light, ThemeMode::Dark] {
+            assert_eq!(ThemeMode::from_str_lossy(theme.as_str()), theme);
+        }
+        assert_eq!(ThemeMode::from_str_lossy("unknown"), ThemeMode::Auto);
+    }
+
+    #[test]
+    fn settings_deserializes_legacy_json_without_theme_as_auto() {
+        let legacy_json = r#"{"mode":"average","balance":0.5,"gain":1.0,"soft_clip":false}"#;
+        let decoded: Settings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(decoded.theme, ThemeMode::Auto);
+        assert_eq!(decoded, Settings::default());
+    }
+
+    #[test]
+    fn update_settings_round_trip_and_persist_sync_default() {
+        let msg =
+            PopupRequest::UpdateSettings { settings: Settings::default(), persist_sync: false };
+        let json = serde_json::to_string(&msg).unwrap();
+        let decoded: PopupRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, msg);
+
+        let legacy_json = r#"{"type":"update_settings","settings":{"mode":"average","balance":0.25,"gain":1.5,"soft_clip":true,"theme":"dark"}}"#;
+        let legacy_decoded: PopupRequest = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(
+            legacy_decoded,
+            PopupRequest::UpdateSettings {
+                settings: Settings {
+                    mode: MonoMode::Average,
+                    balance: 0.25,
+                    gain: 1.5,
+                    soft_clip: true,
+                    theme: ThemeMode::Dark,
+                },
+                persist_sync: true,
+            }
+        );
+    }
+
+    #[test]
+    fn offscreen_init_failed_and_failed_round_trip() {
+        let init_failed_env = Envelope {
+            target: target::BACKGROUND.to_string(),
+            payload: OffscreenEvent::InitFailed { message: "boom".into() },
+        };
+        let init_json = serde_json::to_string(&init_failed_env).unwrap();
+        assert!(init_json.contains(r#""type":"init_failed""#));
+        let decoded: BackgroundMessage = serde_json::from_str(&init_json).unwrap();
+        assert_eq!(
+            decoded,
+            BackgroundMessage::Offscreen(OffscreenEvent::InitFailed { message: "boom".into() })
+        );
+
+        let failed = OffscreenEvent::Failed { tab_id: -1, message: "boom".into() };
+        let failed_json = serde_json::to_string(&failed).unwrap();
+        let failed_decoded: OffscreenEvent = serde_json::from_str(&failed_json).unwrap();
+        assert_eq!(failed_decoded, failed);
     }
 }

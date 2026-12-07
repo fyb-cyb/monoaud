@@ -17,7 +17,7 @@ const MODE_MAP = {
 class MonoProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
-    const { module, settings } = options.processorOptions ?? {};
+    const { module, settings } = options?.processorOptions ?? {};
     this.wasm = null;
     this.frames = 128;
     this.memoryBuffer = null;
@@ -87,7 +87,8 @@ class MonoProcessor extends AudioWorkletProcessor {
     this.ensureViews();
 
     const chCount = Math.min(input.length, MAX_CHANNELS);
-    const frames = Math.min(input[0].length, this.frames);
+    const frames = Math.min(input[0].length, output[0].length, this.frames);
+    if (frames === 0) return true;
 
     for (let c = 0; c < chCount; c++) {
       const src = input[c];

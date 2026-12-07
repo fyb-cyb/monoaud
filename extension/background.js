@@ -10,6 +10,7 @@ import init, {
   background_on_message,
   background_on_command,
   background_on_tab_removed,
+  background_on_storage_changed,
 } from "./pkg/mono_ext.js";
 
 const ready = init().then(() => background_start());
@@ -30,4 +31,11 @@ chrome.commands.onCommand.addListener((command, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   ready.then(() => background_on_tab_removed(tabId)).catch(console.error);
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "sync" || !changes?.settings) return;
+  ready
+    .then(() => background_on_storage_changed(changes.settings.newValue))
+    .catch(console.error);
 });
