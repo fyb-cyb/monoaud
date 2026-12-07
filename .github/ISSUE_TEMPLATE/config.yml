@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Privacy Policy
+    url: https://github.com/fyb-cyb/monoaud/blob/main/PRIVACY.md
+    about: Read how MonoAud handles audio processing, permissions, and local storage
+  - name: Documentation & Build Guide
+    url: https://github.com/fyb-cyb/monoaud#readme
+    about: View features, keyboard shortcuts, and build instructions

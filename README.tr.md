@@ -34,5 +34,9 @@ cargo xtask build
 ```
 `chrome://extensions` → **Geliştirici modu** → **Paketlenmemiş öğe yükle** → `dist/` klasörü.
 
+## Gizlilik ve Destek
+- **Gizlilik:** MonoAud sesi %100 yerel olarak işler; veri toplamaz ve ağ isteği yapmaz — bkz. [PRIVACY.md](PRIVACY.md).
+- **Destek ve Hata Bildirimi:** Sorularınız veya karşılaştığınız sorunlar için [GitHub Issues](https://github.com/fyb-cyb/monoaud/issues) üzerinden kayıt açabilirsiniz.
+
 ## Lisans
 [MIT](LICENSE-MIT) veya [Apache-2.0](LICENSE-APACHE), tercihinize göre.

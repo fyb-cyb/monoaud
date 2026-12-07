@@ -41,6 +41,10 @@ Then open `chrome://extensions`, enable **Developer mode**, click **Load unpacke
 `chrome.tabCapture` → offscreen document → `AudioWorklet` running Rust DSP → speakers.
 Details in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Privacy & Support
+- **Privacy:** MonoAud processes audio 100% locally with zero data collection or network requests — see [PRIVACY.md](PRIVACY.md).
+- **Support & Bugs:** Open an issue on [GitHub Issues](https://github.com/fyb-cyb/monoaud/issues).
+
 ## Contributing
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
