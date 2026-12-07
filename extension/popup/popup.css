@@ -238,7 +238,7 @@ main {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
   font-family: inherit;
@@ -459,7 +459,7 @@ h2 {
   font-family: inherit;
   font-size: 12px;
   font-weight: 600;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   min-width: 0;
   transition:
@@ -686,7 +686,7 @@ input[type="range"]:active::-webkit-slider-thumb {
   content: "";
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: 14px;
   height: 14px;
   border-radius: 999px;
@@ -703,6 +703,11 @@ input[type="range"]:active::-webkit-slider-thumb {
 .switch-control input:checked + .switch-track::after {
   transform: translateX(16px);
   background: var(--on-accent);
+}
+
+:root[dir="rtl"] .toggle-card.active .toggle-knob,
+:root[dir="rtl"] .switch-control input:checked + .switch-track::after {
+  transform: translateX(-16px);
 }
 
 /* Footer */

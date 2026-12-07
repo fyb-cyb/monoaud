@@ -57,6 +57,19 @@ fn i18n_or(key: &str, fallback: &str) -> String {
 }
 
 fn apply_i18n(doc: &web_sys::Document) {
+    if let Some(root) = doc.document_element() {
+        let dir = chrome::i18n_get_message("@@bidi_dir");
+        if dir == "rtl" || dir == "ltr" {
+            let _ = root.set_attribute("dir", &dir);
+        }
+        let ui_locale = chrome::i18n_get_message("@@ui_locale");
+        if !ui_locale.is_empty() {
+            let _ = root.set_attribute("lang", &ui_locale.replace('_', "-"));
+        }
+    }
+
+    doc.set_title(&i18n_or("extName", "MonoAud"));
+
     if let Ok(nodes) = doc.query_selector_all("[data-i18n]") {
         for i in 0..nodes.length() {
             let Some(el) = nodes.item(i).and_then(|n| n.dyn_into::<web_sys::Element>().ok()) else {

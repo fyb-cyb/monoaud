@@ -23,7 +23,7 @@ Windows/macOS have a system-wide mono switch. MonoAud does it **per tab**.
 - Balance, volume, and soft limiter controls
 - 5.1 / 7.1 surround downmix (ITU-R BS.775)
 - Keyboard shortcut `Alt+Shift+M`
-- English & Turkish localization (`_locales/{en,tr}`)
+- Localization in 11 languages with RTL support (`en`, `zh_CN`, `hi`, `es`, `ar`, `fr`, `bn`, `pt_BR`, `ru`, `id`, `tr`)
 - No data collection, no network access, no host permissions
 
 ## Build from source

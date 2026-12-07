@@ -23,7 +23,7 @@ Windows/macOS'ta sistem geneli mono ayarı var; MonoAud bunu **sekme bazında** 
 - Denge, ses seviyesi ve yumuşak sınırlayıcı (soft limiter)
 - 5.1 / 7.1 surround desteği (ITU-R BS.775)
 - Klavye kısayolu `Alt+Shift+M`
-- Türkçe ve İngilizce arayüz desteği (`_locales/{tr,en}`)
+- RTL destekli 11 dilde arayüz yerelleştirmesi (`en`, `zh_CN`, `hi`, `es`, `ar`, `fr`, `bn`, `pt_BR`, `ru`, `id`, `tr`)
 - Veri toplamaz, internete bağlanmaz, host izni istemez
 
 ## Kaynaktan derleme
