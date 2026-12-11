@@ -5,6 +5,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning: [S
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+### Added
+- `mono-dsp` & `mono-worklet`: one-pole exponential parameter smoothing (`ParamSmoother`, `StereoSmoother`) to eliminate zipper/click noise during slider and mode changes.
+- `mono-dsp` & `mono-worklet`: output ear routing (`OutputRoute`: `Both`, `LeftOnly`, `RightOnly`) and right-channel phase inversion (`phase_invert_right`) for fixing out-of-phase stereo cancellation.
+- `mono-dsp`, `mono-worklet` & `popup`: real-time RMS/Peak level meter (`LevelMeter`) with `CLIP` alert, streamed at ~20 Hz only while the popup is connected via `chrome.runtime.connect`.
+- `mono-ext` & `popup`: four quick audio presets (`Balanced`, `Single earbud`, `Podcast`, `Safe boost`), per-tab settings scope (`Global` / `This tab` stored in `chrome.storage.session`), and multi-tab active counter with one-click `Stop all`.
+- `extension/_locales/*`: localized all new v1.0 controls and status messages across all 11 supported languages.
+- `crates/mono-ext/tests/wasm_messages.rs`: `wasm-bindgen-test` browser round-trip tests for message envelopes and legacy settings deserialization.
+- `docs/STORE_LISTING.md`: Chrome Web Store listing copy (EN/TR), permission justifications, and submission checklist.
+
+### Changed
+- Bumped workspace and extension manifest version to `1.0.0`, and updated `PRIVACY.md` for local/session per-tab settings and popup-only level metering.
+
 ## [0.5.5-pre] - 2026-12-08
 ### Added
 - `spec/spec-process-cicd-ci.md`, `spec/spec-process-cicd-release.md`: formal CI/CD workflow specifications covering triggers, quality gates, security controls, and release validation.

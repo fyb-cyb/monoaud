@@ -167,7 +167,18 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_version;
+    use std::{
+        env, fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::{copy_dir, manifest_version, root, validate_version};
+
+    fn unique_temp_path(label: &str) -> PathBuf {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        env::temp_dir().join(format!("monoaud_xtask_{label}_{}_{nanos}", std::process::id()))
+    }
 
     #[test]
     fn valid_manifest_versions() {
@@ -183,5 +194,46 @@ mod tests {
         assert!(validate_version("../../evil").is_err());
         assert!(validate_version("0.1.0'; calc; '").is_err());
         assert!(validate_version("0..1").is_err());
+    }
+
+    #[test]
+    fn manifest_version_parses_workspace_and_rejects_missing_or_invalid() {
+        let ws_manifest = root().join("extension").join("manifest.json");
+        let ver = manifest_version(&ws_manifest).unwrap();
+        assert!(validate_version(&ver).is_ok());
+
+        let base = unique_temp_path("manifest");
+        fs::create_dir_all(&base).unwrap();
+
+        let missing_path = base.join("missing_version.json");
+        fs::write(&missing_path, r#"{"name": "MonoAud"}"#).unwrap();
+        assert!(manifest_version(&missing_path).is_err());
+
+        let invalid_path = base.join("invalid_version.json");
+        fs::write(&invalid_path, r#"{"version": "1.2.bad"}"#).unwrap();
+        assert!(manifest_version(&invalid_path).is_err());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn copy_dir_copies_nested_files_and_skips_readme() {
+        let base = unique_temp_path("copydir");
+        let src = base.join("src");
+        let dst = base.join("dst");
+        fs::create_dir_all(src.join("nested")).unwrap();
+        fs::write(src.join("keep.txt"), b"ok").unwrap();
+        fs::write(src.join("README.md"), b"skip").unwrap();
+        fs::write(src.join("nested").join("inner.js"), b"export {}").unwrap();
+        fs::write(src.join("nested").join("README.md"), b"skip nested").unwrap();
+
+        copy_dir(&src, &dst).unwrap();
+
+        assert_eq!(fs::read(dst.join("keep.txt")).unwrap(), b"ok");
+        assert!(!dst.join("README.md").exists());
+        assert_eq!(fs::read(dst.join("nested").join("inner.js")).unwrap(), b"export {}");
+        assert!(!dst.join("nested").join("README.md").exists());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

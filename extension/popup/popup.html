@@ -1,11 +1,11 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="popup.css" />
     <title>MonoAud</title>
   </head>
-  <body>
+  <body class="no-transitions">
     <header>
       <div class="brand">
         <img class="logo" src="../icons/icon-48.png" alt="" width="28" height="28" />
@@ -93,6 +93,24 @@
         </span>
       </button>
 
+      <div id="meter-wrap" class="meter-card" hidden>
+        <div class="meter-header">
+          <span class="meter-label" data-i18n="meterLabel">Output level</span>
+          <span id="clip-badge" class="clip-badge" data-i18n="clipping">CLIP</span>
+        </div>
+        <div id="meter-bar" class="meter-bar" dir="ltr" aria-hidden="true">
+          <span id="meter-rms" class="meter-rms"></span>
+          <span id="meter-peak" class="meter-peak"></span>
+        </div>
+      </div>
+
+      <div id="active-tabs-bar" class="tabs-bar" hidden>
+        <span id="active-tabs-text" class="tabs-bar-text"></span>
+        <button id="stop-all" type="button" class="stop-all-btn" data-i18n="stopAll">
+          Stop all
+        </button>
+      </div>
+
       <div id="error" class="error-banner" role="alert" hidden>
         <svg class="error-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10" />
@@ -105,9 +123,59 @@
       <section id="settings" class="card" aria-labelledby="settings-heading">
         <div class="section-header">
           <h2 id="settings-heading" data-i18n="settingsHeading">Audio controls</h2>
-          <button id="reset-settings" type="button" class="reset-btn" data-i18n="reset" hidden>
-            Reset
-          </button>
+          <div class="header-tools">
+            <div
+              id="scope-group"
+              class="scope-switcher"
+              role="radiogroup"
+              data-i18n-aria-label="scopeLabel"
+              aria-label="Settings scope"
+            >
+              <button
+                type="button"
+                class="scope-btn"
+                role="radio"
+                data-scope="global"
+                aria-checked="true"
+                tabindex="0"
+                data-i18n="scopeGlobal"
+              >
+                Global
+              </button>
+              <button
+                type="button"
+                class="scope-btn"
+                role="radio"
+                data-scope="tab"
+                aria-checked="false"
+                tabindex="-1"
+                data-i18n="scopeTab"
+              >
+                This tab
+              </button>
+            </div>
+            <button id="reset-settings" type="button" class="reset-btn" data-i18n="reset" hidden>
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span id="preset-label" class="field-label" data-i18n="presetsLabel">Presets</span>
+          <div id="preset-group" class="preset-grid" role="group" aria-labelledby="preset-label">
+            <button type="button" class="preset-btn" data-preset="balanced" aria-pressed="false" data-i18n="presetBalanced">
+              Balanced
+            </button>
+            <button type="button" class="preset-btn" data-preset="single_earbud" aria-pressed="false" data-i18n="presetSingleEar">
+              Single earbud
+            </button>
+            <button type="button" class="preset-btn" data-preset="podcast" aria-pressed="false" data-i18n="presetPodcast">
+              Podcast
+            </button>
+            <button type="button" class="preset-btn" data-preset="safe_boost" aria-pressed="false" data-i18n="presetSafeBoost">
+              Safe boost
+            </button>
+          </div>
         </div>
 
         <div class="field">
@@ -171,7 +239,7 @@
           </div>
         </div>
 
-        <div class="field slider-field">
+        <div id="balance-field" class="field slider-field">
           <div class="label-row">
             <label for="balance" data-i18n="balance">Balance</label>
             <button
@@ -187,6 +255,7 @@
           </div>
           <div class="range-wrap balance-wrap" dir="ltr">
             <span class="center-mark" aria-hidden="true"></span>
+            <span class="range-track" aria-hidden="true"><span id="balance-fill" class="range-fill"></span></span>
             <input
               id="balance"
               type="range"
@@ -220,6 +289,7 @@
           </div>
           <div class="range-wrap gain-wrap" dir="ltr">
             <span class="center-mark" aria-hidden="true"></span>
+            <span class="range-track" aria-hidden="true"><span id="gain-fill" class="range-fill"></span></span>
             <input
               id="gain"
               type="range"
@@ -237,6 +307,47 @@
           </div>
         </div>
 
+        <div class="control-divider" aria-hidden="true"></div>
+
+        <div class="field">
+          <span id="route-label" class="field-label" data-i18n="outputRoute">Output ear</span>
+          <div id="route-group" class="route-grid" role="radiogroup" aria-labelledby="route-label">
+            <button
+              type="button"
+              class="route-btn"
+              role="radio"
+              data-route="both"
+              aria-checked="true"
+              tabindex="0"
+              data-i18n="routeBoth"
+            >
+              Both
+            </button>
+            <button
+              type="button"
+              class="route-btn"
+              role="radio"
+              data-route="left_only"
+              aria-checked="false"
+              tabindex="-1"
+              data-i18n="routeLeft"
+            >
+              Left
+            </button>
+            <button
+              type="button"
+              class="route-btn"
+              role="radio"
+              data-route="right_only"
+              aria-checked="false"
+              tabindex="-1"
+              data-i18n="routeRight"
+            >
+              Right
+            </button>
+          </div>
+        </div>
+
         <label class="switch-row" for="soft-clip">
           <span class="switch-copy">
             <span class="switch-title" data-i18n="softClip">Soft limiter</span>
@@ -244,6 +355,17 @@
           </span>
           <span class="switch-control">
             <input id="soft-clip" type="checkbox" role="switch" />
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <label class="switch-row" for="phase-invert">
+          <span class="switch-copy">
+            <span class="switch-title" data-i18n="phaseInvert">Invert right phase</span>
+            <span class="switch-hint" data-i18n="phaseInvertHint">Fixes phase cancellation in stereo mixes</span>
+          </span>
+          <span class="switch-control">
+            <input id="phase-invert" type="checkbox" role="switch" />
             <span class="switch-track" aria-hidden="true"></span>
           </span>
         </label>

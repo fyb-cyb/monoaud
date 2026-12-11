@@ -38,10 +38,14 @@ Each task lists the files to touch and how to verify it.
 - [x] i18n: fill `[data-i18n]` elements in popup from `chrome.i18n`.
 - [x] Icons (16/32/48/128) + manifest entries.
 - [ ] README screenshots / GIF.
-- [ ] `wasm-bindgen-test` headless tests for `mono-ext` message (de)serialization.
+- [x] `wasm-bindgen-test` headless tests for `mono-ext` message (de)serialization.
 - [ ] Tag `v0.3.0` → verify GitHub Release zip.
 
-## v1.0 — Chrome Web Store
+## v1.0 — Features & Chrome Web Store
 
-- [ ] Store listing text (EN/TR), screenshots, privacy policy link (`PRIVACY.md`).
-- [ ] Publish.
+- [x] Advanced DSP: parameter smoothing, output ear routing (`Both`/`Left`/`Right`), right-channel phase invert.
+- [x] Live output level meter (RMS/Peak + clipping alert) active only while popup is open.
+- [x] Built-in audio presets (`Balanced`, `Single earbud`, `Podcast`, `Safe boost`).
+- [x] Multi-tab controls (active tab count, Stop all) and `Global` / `This tab` settings scope.
+- [x] Store listing text (EN/TR), permission justifications (`docs/STORE_LISTING.md`), privacy policy (`PRIVACY.md`).
+- [ ] Capture store screenshots and publish.

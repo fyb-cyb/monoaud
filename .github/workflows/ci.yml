@@ -21,12 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
 
       - name: Format
         run: cargo fmt --all --check
@@ -42,11 +42,11 @@ jobs:
     needs: check
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Resolve wasm-bindgen version
         id: wasm-bindgen-ver
         shell: bash
@@ -57,16 +57,18 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Cache wasm-bindgen-cli
         id: cache-wasm-bindgen
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/wasm-bindgen
           key: ${{ runner.os }}-wasm-bindgen-cli-${{ steps.wasm-bindgen-ver.outputs.version }}
       - name: Install wasm-bindgen-cli (matching Cargo.lock)
         if: steps.cache-wasm-bindgen.outputs.cache-hit != 'true'
-        run: cargo install wasm-bindgen-cli --version "${{ steps.wasm-bindgen-ver.outputs.version }}" --locked
+        env:
+          WASM_BINDGEN_VER: ${{ steps.wasm-bindgen-ver.outputs.version }}
+        run: cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VER" --locked
       - name: Build extension
         run: cargo xtask dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: monoaud-extension
           path: target/monoaud-*.zip

@@ -6,7 +6,10 @@
 //! The worklet wasm is compiled here (`WebAssembly.compile`) and passed to the
 //! processor via `processorOptions.module`, because the worklet scope cannot fetch.
 
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 
 use wasm_bindgen::{closure::Closure, prelude::*, JsCast};
 use wasm_bindgen_futures::{spawn_local, JsFuture};
@@ -14,8 +17,8 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use crate::{
     chrome,
     messages::{
-        envelope_to_js, from_js, js_err_to_string, target, to_js, OffscreenCommand, OffscreenEvent,
-        Settings, TabId,
+        envelope_to_js, from_js, js_err_to_string, target, to_js, MeterFrame, OffscreenCommand,
+        OffscreenEvent, Settings, TabId,
     },
 };
 
@@ -29,6 +32,7 @@ struct TabGraph {
     worklet: web_sys::AudioWorkletNode,
     gain: web_sys::GainNode,
     onended_closures: Vec<(web_sys::MediaStreamTrack, Closure<dyn FnMut()>)>,
+    port_onmessage: Option<Closure<dyn FnMut(web_sys::MessageEvent)>>,
 }
 
 struct OffscreenState {
@@ -36,6 +40,7 @@ struct OffscreenState {
     worklet_module: js_sys::WebAssembly::Module,
     tabs: HashMap<TabId, TabGraph>,
     tab_generations: HashMap<TabId, u64>,
+    meter_tab: Option<TabId>,
 }
 
 thread_local! {
@@ -79,6 +84,7 @@ pub async fn offscreen_start() -> Result<(), JsValue> {
             worklet_module,
             tabs: HashMap::new(),
             tab_generations: HashMap::new(),
+            meter_tab: None,
         });
     });
 
@@ -107,8 +113,16 @@ pub async fn offscreen_on_message(message: JsValue) -> Result<JsValue, JsValue> 
             stop_tab(tab_id);
             to_js(&OffscreenEvent::Stopped { tab_id })
         }
-        OffscreenCommand::UpdateSettings { settings } => {
-            apply_settings(settings);
+        OffscreenCommand::StopAll => {
+            stop_all_tabs();
+            Ok(JsValue::UNDEFINED)
+        }
+        OffscreenCommand::UpdateSettings { tab_id, exclude_tabs, settings } => {
+            apply_settings(tab_id, &exclude_tabs, settings);
+            Ok(JsValue::UNDEFINED)
+        }
+        OffscreenCommand::SetMeterTab { tab_id } => {
+            set_meter_tab(tab_id);
             Ok(JsValue::UNDEFINED)
         }
     }
@@ -121,6 +135,29 @@ fn settings_to_params_js(settings: &Settings) -> Result<JsValue, JsValue> {
     crate::set_js_prop(&obj, "balance", &JsValue::from_f64(settings.balance as f64))?;
     crate::set_js_prop(&obj, "gain", &JsValue::from_f64(settings.gain as f64))?;
     crate::set_js_prop(&obj, "soft_clip", &JsValue::from_bool(settings.soft_clip))?;
+    crate::set_js_prop(
+        &obj,
+        "output_route",
+        &JsValue::from_f64(settings.output_route.abi() as f64),
+    )?;
+    crate::set_js_prop(
+        &obj,
+        "phase_invert_right",
+        &JsValue::from_bool(settings.phase_invert_right),
+    )?;
+    Ok(obj.into())
+}
+
+fn meter_control_js(enabled: bool) -> Result<JsValue, JsValue> {
+    let obj = js_sys::Object::new();
+    crate::set_js_prop(&obj, "type", &JsValue::from_str("meter"))?;
+    crate::set_js_prop(&obj, "enabled", &JsValue::from_bool(enabled))?;
+    Ok(obj.into())
+}
+
+fn stop_worklet_js() -> Result<JsValue, JsValue> {
+    let obj = js_sys::Object::new();
+    crate::set_js_prop(&obj, "type", &JsValue::from_str("stop"))?;
     Ok(obj.into())
 }
 
@@ -203,15 +240,79 @@ async fn start_tab(tab_id: TabId, stream_id: &str, settings: Settings) -> Result
         }
     }
 
+    let port_onmessage = if let Ok(port) = worklet.port() {
+        let last_was_silent = Cell::new(false);
+        let cb =
+            Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |ev: web_sys::MessageEvent| {
+                let should_send = STATE.with(|cell| {
+                    cell.borrow().as_ref().is_some_and(|state| {
+                        state.meter_tab == Some(tab_id)
+                            && state.tab_generations.get(&tab_id) == Some(&generation)
+                    })
+                });
+                if !should_send {
+                    return;
+                }
+                let data = ev.data();
+                if !data.is_object() {
+                    return;
+                }
+                let Ok(kind) = js_sys::Reflect::get(&data, &JsValue::from_str("type")) else {
+                    return;
+                };
+                if kind.as_string().as_deref() != Some("meter") {
+                    return;
+                }
+                let peak = js_sys::Reflect::get(&data, &JsValue::from_str("peak"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32;
+                let rms = js_sys::Reflect::get(&data, &JsValue::from_str("rms"))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32;
+                let clipped = js_sys::Reflect::get(&data, &JsValue::from_str("clipped"))
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                let is_silent = peak == 0.0 && rms == 0.0 && !clipped;
+                if is_silent && last_was_silent.get() {
+                    return;
+                }
+                last_was_silent.set(is_silent);
+                if let Ok(msg) =
+                    envelope_to_js(target::POPUP, MeterFrame { tab_id, peak, rms, clipped })
+                {
+                    spawn_local(async move {
+                        let _ = JsFuture::from(chrome::runtime_send_message(&msg)).await;
+                    });
+                }
+            });
+        port.set_onmessage(Some(cb.as_ref().unchecked_ref()));
+        Some(cb)
+    } else {
+        None
+    };
+
+    let mut meter_enable_port = None;
     let replaced = STATE.with(|cell| {
         if let Some(state) = cell.borrow_mut().as_mut() {
-            Ok(state
-                .tabs
-                .insert(tab_id, TabGraph { stream, source, worklet, gain, onended_closures }))
+            if state.meter_tab == Some(tab_id) {
+                meter_enable_port = worklet.port().ok();
+            }
+            Ok(state.tabs.insert(
+                tab_id,
+                TabGraph { stream, source, worklet, gain, onended_closures, port_onmessage },
+            ))
         } else {
-            Err(TabGraph { stream, source, worklet, gain, onended_closures })
+            Err(TabGraph { stream, source, worklet, gain, onended_closures, port_onmessage })
         }
     });
+    if let Some(port) = meter_enable_port {
+        if let Ok(msg) = meter_control_js(true) {
+            let _ = port.post_message(&msg);
+        }
+    }
     match replaced {
         Ok(Some(old)) => teardown_tab_graph(old),
         Ok(None) => {}
@@ -267,6 +368,15 @@ fn teardown_tab_graph(graph: TabGraph) {
     for (track, _cb) in graph.onended_closures {
         track.set_onended(None);
     }
+    if let Ok(port) = graph.worklet.port() {
+        if let Ok(msg) = stop_worklet_js() {
+            let _ = port.post_message(&msg);
+        }
+        if graph.port_onmessage.is_some() {
+            port.set_onmessage(None);
+        }
+        port.close();
+    }
     let _ = graph.source.disconnect();
     let _ = graph.worklet.disconnect();
     let _ = graph.gain.disconnect();
@@ -287,16 +397,64 @@ fn stop_tab(tab_id: TabId) {
     }
 }
 
-fn apply_settings(settings: Settings) {
+fn stop_all_tabs() {
+    let graphs: Vec<TabGraph> = STATE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(state) = borrow.as_mut() else {
+            return Vec::new();
+        };
+        for &tab_id in state.tabs.keys() {
+            let entry = state.tab_generations.entry(tab_id).or_insert(0);
+            *entry = entry.wrapping_add(1);
+        }
+        state.tabs.drain().map(|(_, graph)| graph).collect()
+    });
+    for graph in graphs {
+        teardown_tab_graph(graph);
+    }
+}
+
+fn apply_settings(tab_id: Option<TabId>, exclude_tabs: &[TabId], settings: Settings) {
     let Ok(msg) = settings_to_params_js(&settings) else {
         return;
     };
     STATE.with(|cell| {
         if let Some(state) = cell.borrow().as_ref() {
-            for graph in state.tabs.values() {
-                if let Ok(port) = graph.worklet.port() {
-                    let _ = port.post_message(&msg);
+            if let Some(target_id) = tab_id {
+                if let Some(graph) = state.tabs.get(&target_id) {
+                    if let Ok(port) = graph.worklet.port() {
+                        let _ = port.post_message(&msg);
+                    }
                 }
+            } else {
+                for (&id, graph) in state.tabs.iter() {
+                    if exclude_tabs.contains(&id) {
+                        continue;
+                    }
+                    if let Ok(port) = graph.worklet.port() {
+                        let _ = port.post_message(&msg);
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn set_meter_tab(tab_id: Option<TabId>) {
+    let (Ok(enable_msg), Ok(disable_msg)) = (meter_control_js(true), meter_control_js(false))
+    else {
+        return;
+    };
+    STATE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(state) = borrow.as_mut() else {
+            return;
+        };
+        state.meter_tab = tab_id;
+        for (&id, graph) in state.tabs.iter() {
+            if let Ok(port) = graph.worklet.port() {
+                let msg = if tab_id == Some(id) { &enable_msg } else { &disable_msg };
+                let _ = port.post_message(msg);
             }
         }
     });

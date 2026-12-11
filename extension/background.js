@@ -11,6 +11,8 @@ import init, {
   background_on_command,
   background_on_tab_removed,
   background_on_storage_changed,
+  background_on_meter_connect,
+  background_on_meter_disconnect,
 } from "./pkg/mono_ext.js";
 
 const ready = init().then(() => background_start());
@@ -38,4 +40,15 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   ready
     .then(() => background_on_storage_changed(changes.settings.newValue))
     .catch(console.error);
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port?.sender?.id !== chrome.runtime.id) return;
+  if (!port?.name?.startsWith("popup-meter:")) return;
+  const tabId = Number(port.name.slice("popup-meter:".length));
+  if (!Number.isInteger(tabId)) return;
+  ready.then(() => background_on_meter_connect(tabId)).catch(console.error);
+  port.onDisconnect.addListener(() => {
+    ready.then(() => background_on_meter_disconnect(tabId)).catch(console.error);
+  });
 });

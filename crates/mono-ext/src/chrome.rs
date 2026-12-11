@@ -21,6 +21,9 @@ extern "C" {
     #[wasm_bindgen(js_namespace = ["chrome", "runtime"], js_name = getContexts)]
     pub fn runtime_get_contexts(filter: &JsValue) -> js_sys::Promise;
 
+    #[wasm_bindgen(js_namespace = ["chrome", "runtime"], js_name = connect)]
+    pub fn runtime_connect(connect_info: &JsValue) -> JsValue;
+
     // chrome.tabCapture ---------------------------------------------------
     #[wasm_bindgen(js_namespace = ["chrome", "tabCapture"], js_name = getMediaStreamId)]
     pub fn tab_capture_get_media_stream_id(options: &JsValue) -> js_sys::Promise;
